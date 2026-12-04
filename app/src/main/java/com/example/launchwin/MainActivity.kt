@@ -17,7 +17,9 @@ import android.os.StatFs
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageView
@@ -2364,6 +2366,11 @@ private fun ChromeDesktopWindow(
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         settings.setSupportZoom(true)
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        }
                         settings.userAgentString = DESKTOP_CHROME_USER_AGENT
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
@@ -2381,6 +2388,32 @@ private fun ChromeDesktopWindow(
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 onPageLoaded(view?.title, url)
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    val desc = error?.description?.toString().orEmpty()
+                                    val failingUrl = request.url?.toString().orEmpty()
+                                    onPageLoaded("Koneksi gagal", failingUrl)
+                                    view?.loadDataWithBaseURL(
+                                        null,
+                                        """
+                                        <html><body style="font-family:sans-serif;background:#202124;color:#e8eaed;padding:24px;">
+                                        <h3>Halaman tidak dapat dimuat</h3>
+                                        <p style="color:#9aa0a6;font-size:13px;">URL: $failingUrl</p>
+                                        <p style="color:#f28b82;font-size:13px;">Detail: $desc</p>
+                                        <p style="color:#9aa0a6;font-size:12px;">Pastikan HP terhubung internet &amp; izin INTERNET aktif di AndroidManifest.xml.</p>
+                                        </body></html>
+                                        """.trimIndent(),
+                                        "text/html",
+                                        "UTF-8",
+                                        null
+                                    )
+                                }
                             }
                         }
                         webChromeClient = object : WebChromeClient() {
@@ -2402,6 +2435,7 @@ private fun ChromeDesktopWindow(
                     val targetKey = "$activeUrl#$reloadTick"
                     if (currentTag != targetKey) {
                         view.tag = targetKey
+                        view.settings.cacheMode = WebSettings.LOAD_DEFAULT
                         view.settings.userAgentString = DESKTOP_CHROME_USER_AGENT
                         view.loadUrl(activeUrl)
                     }
