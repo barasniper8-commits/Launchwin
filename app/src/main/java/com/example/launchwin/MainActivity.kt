@@ -35,6 +35,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +55,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -124,7 +126,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v6"
+private const val PREFS_NAME = "launchwin_win11_prefs_v7"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
 private const val KEY_WIDGET_VISIBLE = "widget_visible"
@@ -132,6 +134,9 @@ private const val KEY_WIDGET_POS = "widget_pos"
 private const val KEY_LOCK_CREATED = "lock_number_created"
 private const val KEY_LOCK_NUMBER_HASH = "lock_number_hash"
 private const val KEY_USER_NAME = "user_name"
+
+private const val INTERNAL_PKG_FILES = "internal://files"
+private const val INTERNAL_PKG_SETTINGS = "internal://settings"
 
 private val SETTINGS_CATEGORIES = listOf(
     "Home",
@@ -148,7 +153,7 @@ private val SETTINGS_CATEGORIES = listOf(
 data class InstalledAppItem(
     val label: String,
     val packageName: String,
-    val icon: Drawable
+    val icon: Drawable?
 )
 
 data class StorageInfo(
@@ -262,6 +267,9 @@ fun LaunchwinWin11App() {
         }
     }
 
+    // Daftar aplikasi yang benar-benar sedang dibuka (kosong saat belum ada yang dibuka)
+    val openApps = remember { mutableStateListOf<InstalledAppItem>() }
+
     var isWidgetVisible by remember { mutableStateOf(loadWidgetVisible(context)) }
     var widgetOffset by remember { mutableStateOf(loadWidgetPosition(context)) }
 
@@ -288,6 +296,51 @@ fun LaunchwinWin11App() {
     var currentFullDate by remember { mutableStateOf(formatNow("EEEE, dd/MM/yyyy")) }
     var batteryLevel by remember { mutableStateOf(readBatteryPercent(context)) }
     var storageInfo by remember { mutableStateOf(readStorageInfo()) }
+
+    val markAppAsOpened: (InstalledAppItem) -> Unit = { item ->
+        val existingIndex = openApps.indexOfFirst { it.packageName == item.packageName }
+        if (existingIndex >= 0) {
+            openApps.removeAt(existingIndex)
+        }
+        openApps.add(item)
+    }
+
+    val removeAppFromOpened: (String) -> Unit = { pkg ->
+        openApps.removeAll { it.packageName == pkg }
+        if (pkg == INTERNAL_PKG_FILES) isExplorerOpen = false
+        if (pkg == INTERNAL_PKG_SETTINGS) isSettingsOpen = false
+    }
+
+    val openFilesWindow: () -> Unit = {
+        isStartOpen = false
+        isSettingsOpen = false
+        isExplorerOpen = true
+        markAppAsOpened(
+            InstalledAppItem(
+                label = "Files",
+                packageName = INTERNAL_PKG_FILES,
+                icon = null
+            )
+        )
+    }
+
+    val openSettingsWindow: () -> Unit = {
+        isStartOpen = false
+        isExplorerOpen = false
+        isSettingsOpen = true
+        markAppAsOpened(
+            InstalledAppItem(
+                label = "Settings",
+                packageName = INTERNAL_PKG_SETTINGS,
+                icon = null
+            )
+        )
+    }
+
+    val launchExternalApp: (InstalledAppItem) -> Unit = { app ->
+        markAppAsOpened(app)
+        launchApp(context, app.packageName)
+    }
 
     val wallpaperDrawable = remember(context) {
         loadWallpaperDrawable(context, "desktop_bg")
@@ -600,7 +653,7 @@ fun LaunchwinWin11App() {
                         }
                         .combinedClickable(
                             onClick = {
-                                launchApp(context, app.packageName)
+                                launchExternalApp(app)
                             },
                             onLongClick = {
                                 desktopPackages.remove(app.packageName)
@@ -699,7 +752,10 @@ fun LaunchwinWin11App() {
                                     .size(22.dp)
                                     .clip(RoundedCornerShape(5.dp))
                                     .background(Color(0xFFFEE2E2))
-                                    .clickable { isSettingsOpen = false }
+                                    .clickable {
+                                        isSettingsOpen = false
+                                        removeAppFromOpened(INTERNAL_PKG_SETTINGS)
+                                    }
                             ) {
                                 Text(text = "✕", color = Color(0xFFB91C1C), fontSize = 11.sp)
                             }
@@ -1059,7 +1115,10 @@ fun LaunchwinWin11App() {
                                     .size(22.dp)
                                     .clip(RoundedCornerShape(5.dp))
                                     .background(Color(0xFFFEE2E2))
-                                    .clickable { isExplorerOpen = false }
+                                    .clickable {
+                                        isExplorerOpen = false
+                                        removeAppFromOpened(INTERNAL_PKG_FILES)
+                                    }
                             ) {
                                 Text(text = "✕", color = Color(0xFFB91C1C), fontSize = 11.sp)
                             }
@@ -1366,11 +1425,7 @@ fun LaunchwinWin11App() {
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0x441E293B))
                                 .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
-                                .clickable {
-                                    isStartOpen = false
-                                    isSettingsOpen = false
-                                    isExplorerOpen = true
-                                }
+                                .clickable { openFilesWindow() }
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1398,11 +1453,7 @@ fun LaunchwinWin11App() {
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0x441E293B))
                                 .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
-                                .clickable {
-                                    isStartOpen = false
-                                    isExplorerOpen = false
-                                    isSettingsOpen = true
-                                }
+                                .clickable { openSettingsWindow() }
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1472,7 +1523,7 @@ fun LaunchwinWin11App() {
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
-                                            launchApp(context, app.packageName)
+                                            launchExternalApp(app)
                                         }
                                         .padding(4.dp)
                                 ) {
@@ -1540,7 +1591,7 @@ fun LaunchwinWin11App() {
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
-                                            launchApp(context, app.packageName)
+                                            launchExternalApp(app)
                                         }
                                         .padding(horizontal = 6.dp, vertical = 6.dp)
                                 ) {
@@ -1614,7 +1665,7 @@ fun LaunchwinWin11App() {
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(Color(0x44212631))
                                         .clickable {
-                                            launchApp(context, app.packageName)
+                                            launchExternalApp(app)
                                         }
                                         .padding(horizontal = 8.dp, vertical = 6.dp)
                                 ) {
@@ -1739,8 +1790,10 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar dengan Pojok Kanan Bawah Mirip 1000213956.jpg
-        Box(
+        // Taskbar: Start di kiri, Aplikasi Terbuka di samping Start (kosong jika tidak ada yang dibuka), Tray Kanan Bawah
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -1750,50 +1803,121 @@ fun LaunchwinWin11App() {
                 .zIndex(40f)
                 .padding(horizontal = 8.dp)
         ) {
-            // Tombol Start di kiri
-            Box(
-                contentAlignment = Alignment.Center,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (isStartOpen) Color(0xFFDCEAFE) else Color.Transparent)
-                    .clickable { isStartOpen = !isStartOpen }
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF1D4ED8), RoundedCornerShape(1.dp)))
-                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF2563EB), RoundedCornerShape(1.dp)))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isStartOpen) Color(0xFFDCEAFE) else Color.Transparent)
+                        .clickable { isStartOpen = !isStartOpen }
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF1D4ED8), RoundedCornerShape(1.dp)))
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF2563EB), RoundedCornerShape(1.dp)))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF2563EB), RoundedCornerShape(1.dp)))
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF1D4ED8), RoundedCornerShape(1.dp)))
+                        }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF2563EB), RoundedCornerShape(1.dp)))
-                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF1D4ED8), RoundedCornerShape(1.dp)))
+                }
+
+                if (openApps.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        openApps.forEach { opened ->
+                            val isActiveWindow = (opened.packageName == INTERNAL_PKG_FILES && isExplorerOpen) ||
+                                (opened.packageName == INTERNAL_PKG_SETTINGS && isSettingsOpen)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(
+                                        if (isActiveWindow) Color(0xFFDBEAFE) else Color(0xFFE6E0DA)
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isActiveWindow) Color(0xFF2563EB) else Color(0xFFD1C9C2),
+                                        shape = RoundedCornerShape(7.dp)
+                                    )
+                                    .combinedClickable(
+                                        onClick = {
+                                            when (opened.packageName) {
+                                                INTERNAL_PKG_FILES -> {
+                                                    isStartOpen = false
+                                                    isSettingsOpen = false
+                                                    isExplorerOpen = !isExplorerOpen
+                                                }
+                                                INTERNAL_PKG_SETTINGS -> {
+                                                    isStartOpen = false
+                                                    isExplorerOpen = false
+                                                    isSettingsOpen = !isSettingsOpen
+                                                }
+                                                else -> launchApp(context, opened.packageName)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            removeAppFromOpened(opened.packageName)
+                                            statusMessage = "Ditutup dari daftar terbuka: ${opened.label}"
+                                        }
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            ) {
+                                if (opened.icon != null) {
+                                    AppIconImage(drawable = opened.icon, sizeDp = 18)
+                                } else {
+                                    Text(
+                                        text = if (opened.packageName == INTERNAL_PKG_FILES) "📁" else "⚙️",
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = opened.label,
+                                    color = Color(0xFF111827),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.width(56.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Tray Pojok Kanan Bawah (Chevron ^, Panah Biru, ENG, Monitor+RJ45, Speaker, Jam/Tanggal, Badge 1)
+            Spacer(modifier = Modifier.width(6.dp))
+
+            // Tray Pojok Kanan Bawah
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
                     .clip(RoundedCornerShape(6.dp))
                     .clickable {
-                        isSettingsOpen = !isSettingsOpen
-                        if (isSettingsOpen) isStartOpen = false
+                        openSettingsWindow()
                     }
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .padding(horizontal = 3.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = "⌃",
                     color = Color(0xFF1F2937),
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
 
-                // Panah Lokasi Outline Biru mirip gambar referensi
-                Canvas(modifier = Modifier.size(16.dp)) {
+                Canvas(modifier = Modifier.size(15.dp)) {
                     val arrowPath = Path().apply {
                         moveTo(size.width * 0.22f, size.height * 0.52f)
                         lineTo(size.width * 0.84f, size.height * 0.18f)
@@ -1811,14 +1935,12 @@ fun LaunchwinWin11App() {
                 Text(
                     text = "ENG",
                     color = Color(0xFF111827),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.2.sp
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium
                 )
 
-                // Ikon Monitor + Colokan Kabel Jaringan
-                Canvas(modifier = Modifier.size(width = 24.dp, height = 18.dp)) {
-                    val strokeW = 1.4.dp.toPx()
+                Canvas(modifier = Modifier.size(width = 22.dp, height = 16.dp)) {
+                    val strokeW = 1.3.dp.toPx()
                     val monW = size.width * 0.64f
                     val monH = size.height * 0.66f
                     val monTop = size.height * 0.10f
@@ -1830,7 +1952,6 @@ fun LaunchwinWin11App() {
                         cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
                         style = Stroke(width = strokeW)
                     )
-                    // Kaki monitor bawah
                     drawLine(
                         color = Color(0xFF1F2937),
                         start = Offset(monW * 0.25f, monTop + monH + 2.dp.toPx()),
@@ -1838,7 +1959,6 @@ fun LaunchwinWin11App() {
                         strokeWidth = strokeW,
                         cap = StrokeCap.Round
                     )
-                    // Konektor kabel kecil di kanan atas monitor
                     val plugLeft = monW - 1.dp.toPx()
                     val plugTop = monTop + 1.dp.toPx()
                     drawRect(
@@ -1849,15 +1969,14 @@ fun LaunchwinWin11App() {
                     )
                 }
 
-                // Ikon Speaker + Gelombang Suara
-                Canvas(modifier = Modifier.size(width = 20.dp, height = 18.dp)) {
-                    val strokeW = 1.4.dp.toPx()
+                Canvas(modifier = Modifier.size(width = 18.dp, height = 16.dp)) {
+                    val strokeW = 1.3.dp.toPx()
                     val speakerPath = Path().apply {
                         moveTo(2.dp.toPx(), size.height * 0.38f)
-                        lineTo(5.5.dp.toPx(), size.height * 0.38f)
-                        lineTo(10.5.dp.toPx(), size.height * 0.16f)
-                        lineTo(10.5.dp.toPx(), size.height * 0.84f)
-                        lineTo(5.5.dp.toPx(), size.height * 0.62f)
+                        lineTo(5.dp.toPx(), size.height * 0.38f)
+                        lineTo(9.5.dp.toPx(), size.height * 0.16f)
+                        lineTo(9.5.dp.toPx(), size.height * 0.84f)
+                        lineTo(5.dp.toPx(), size.height * 0.62f)
                         lineTo(2.dp.toPx(), size.height * 0.62f)
                         close()
                     }
@@ -1871,22 +1990,12 @@ fun LaunchwinWin11App() {
                         startAngle = -50f,
                         sweepAngle = 100f,
                         useCenter = false,
-                        topLeft = Offset(9.5.dp.toPx(), size.height * 0.25f),
-                        size = Size(6.dp.toPx(), size.height * 0.50f),
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                    )
-                    drawArc(
-                        color = Color(0xFF1F2937),
-                        startAngle = -55f,
-                        sweepAngle = 110f,
-                        useCenter = false,
-                        topLeft = Offset(11.5.dp.toPx(), size.height * 0.15f),
-                        size = Size(8.dp.toPx(), size.height * 0.70f),
+                        topLeft = Offset(8.5.dp.toPx(), size.height * 0.25f),
+                        size = Size(5.dp.toPx(), size.height * 0.50f),
                         style = Stroke(width = strokeW, cap = StrokeCap.Round)
                     )
                 }
 
-                // Blok Jam & Tanggal Rata Kanan
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.Center
@@ -1894,33 +2003,32 @@ fun LaunchwinWin11App() {
                     Text(
                         text = currentTime,
                         color = Color(0xFF111827),
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Normal,
-                        lineHeight = 12.sp
+                        lineHeight = 11.sp
                     )
                     Text(
                         text = currentDate,
                         color = Color(0xFF111827),
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Normal,
-                        lineHeight = 12.sp
+                        lineHeight = 11.sp
                     )
                 }
 
-                // Badge Biru Bulat "1" di Paling Kanan
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(17.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF1D63B8))
                 ) {
                     Text(
                         text = "1",
                         color = Color.White,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        lineHeight = 10.sp
+                        lineHeight = 9.sp
                     )
                 }
             }
@@ -2565,8 +2673,9 @@ private fun loadWallpaperDrawable(context: Context, drawableName: String): Drawa
 }
 
 @Composable
-private fun AppIconImage(drawable: Drawable, sizeDp: Int) {
+private fun AppIconImage(drawable: Drawable?, sizeDp: Int) {
     val bitmap = remember(drawable) {
+        if (drawable == null) return@remember null
         try {
             val w = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth.coerceAtMost(192) else 128
             val h = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight.coerceAtMost(192) else 128
