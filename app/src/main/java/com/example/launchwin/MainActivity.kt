@@ -35,7 +35,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -58,6 +61,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -80,6 +84,9 @@ private const val MAX_DESKTOP_APPS = 8
 private const val PREFS_NAME = "launchwin_win11_prefs"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
+private const val KEY_FIRST_LOGIN_DONE = "first_login_done"
+private const val KEY_USER_NAME = "user_name"
+private const val KEY_USER_PIN = "user_pin"
 
 data class InstalledAppItem(
     val label: String,
@@ -140,6 +147,21 @@ class MainActivity : ComponentActivity() {
 fun LaunchwinWin11App() {
     val context = LocalContext.current
     val allApps = remember { loadInstalledApps(context.packageManager, context.packageName) }
+
+    var isLoggedIn by remember { mutableStateOf(isFirstLoginCompleted(context)) }
+    var savedUserName by remember { mutableStateOf(loadSavedUserName(context)) }
+
+    if (!isLoggedIn) {
+        FirstTimeLoginScreen(
+            initialName = savedUserName,
+            onLoginSuccess = { name, pin ->
+                saveFirstLogin(context, name, pin)
+                savedUserName = name
+                isLoggedIn = true
+            }
+        )
+        return
+    }
 
     val desktopPackages = remember {
         mutableStateListOf<String>().apply {
@@ -337,18 +359,39 @@ fun LaunchwinWin11App() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "Start • Windows 11 Mode",
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Desktop ${desktopPackages.size}/$MAX_DESKTOP_APPS",
-                            color = Color(0xFF93C5FD),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Column {
+                            Text(
+                                text = "Start • $savedUserName",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Desktop ${desktopPackages.size}/$MAX_DESKTOP_APPS",
+                                color = Color(0xFF93C5FD),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF374151))
+                                .clickable {
+                                    resetFirstLogin(context)
+                                    isStartOpen = false
+                                    isLoggedIn = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Logout",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -584,6 +627,163 @@ fun LaunchwinWin11App() {
 }
 
 @Composable
+private fun FirstTimeLoginScreen(
+    initialName: String,
+    onLoginSuccess: (String, String) -> Unit
+) {
+    var nameInput by remember { mutableStateOf(initialName) }
+    var pinInput by remember { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF070D1A),
+                        Color(0xFF0F2347),
+                        Color(0xFF173A7A)
+                    )
+                )
+            )
+            .padding(20.dp)
+    ) {
+        Surface(
+            color = Color(0xF0121826),
+            shape = RoundedCornerShape(20.dp),
+            shadowElevation = 18.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1D4ED8))
+                ) {
+                    Text(
+                        text = "W11",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "Login Pertama Kali",
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "Siapkan profil pengguna untuk memulai Launchwin",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = {
+                        nameInput = it
+                        errorMessage = null
+                    },
+                    label = { Text("Nama Pengguna", color = Color(0xFF94A3B8)) },
+                    placeholder = { Text("Contoh: Admin", color = Color(0xFF64748B)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color(0xFF38BDF8),
+                        unfocusedBorderColor = Color(0xFF334155),
+                        cursorColor = Color(0xFF38BDF8)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = {
+                        pinInput = it
+                        errorMessage = null
+                    },
+                    label = { Text("PIN / Sandi (Opsional)", color = Color(0xFF94A3B8)) },
+                    placeholder = { Text("Masukkan PIN jika diperlukan", color = Color(0xFF64748B)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color(0xFF38BDF8),
+                        unfocusedBorderColor = Color(0xFF334155),
+                        cursorColor = Color(0xFF38BDF8)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (errorMessage != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = errorMessage.orEmpty(),
+                        color = Color(0xFFF87171),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Button(
+                    onClick = {
+                        val cleanName = nameInput.trim()
+                        if (cleanName.isEmpty()) {
+                            errorMessage = "Nama pengguna wajib diisi untuk login pertama kali."
+                        } else {
+                            onLoginSuccess(cleanName, pinInput.trim())
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2563EB),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = "Masuk ke Launchwin",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AnimatedWallpaperView(
     drawable: Drawable,
     modifier: Modifier = Modifier
@@ -736,6 +936,47 @@ private fun formatNow(pattern: String): String {
         SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
     } catch (_: Exception) {
         ""
+    }
+}
+
+private fun isFirstLoginCompleted(context: Context): Boolean {
+    return try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_FIRST_LOGIN_DONE, false)
+    } catch (_: Exception) {
+        false
+    }
+}
+
+private fun loadSavedUserName(context: Context): String {
+    return try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_USER_NAME, "")
+            .orEmpty()
+    } catch (_: Exception) {
+        ""
+    }
+}
+
+private fun saveFirstLogin(context: Context, name: String, pin: String) {
+    try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_USER_NAME, name)
+            .putString(KEY_USER_PIN, pin)
+            .putBoolean(KEY_FIRST_LOGIN_DONE, true)
+            .apply()
+    } catch (_: Exception) {
+    }
+}
+
+private fun resetFirstLogin(context: Context) {
+    try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_FIRST_LOGIN_DONE, false)
+            .apply()
+    } catch (_: Exception) {
     }
 }
 
