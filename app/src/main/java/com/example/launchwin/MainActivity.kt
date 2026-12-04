@@ -1,5 +1,6 @@
 package com.example.launchwin
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,10 +12,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -53,8 +57,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -84,6 +91,8 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import java.io.File
 import java.text.SimpleDateFormat
@@ -159,6 +168,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LaunchwinWin11App() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val allApps = remember { loadInstalledApps(context.packageManager, context.packageName) }
 
     var isLoggedIn by remember { mutableStateOf(isFirstLoginCompleted(context)) }
@@ -197,11 +207,11 @@ fun LaunchwinWin11App() {
     var isWidgetVisible by remember { mutableStateOf(loadWidgetVisible(context)) }
     var widgetOffset by remember { mutableStateOf(loadWidgetPosition(context)) }
 
-    // State File Explorer ala Windows 11
     var isExplorerOpen by remember { mutableStateOf(false) }
     var explorerOffset by remember { mutableStateOf(Pair(16f, 44f)) }
     var currentDir by remember { mutableStateOf(resolveInitialExplorerDir(context)) }
     var selectedFileName by remember { mutableStateOf<String?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
 
     var draggedPackage by remember { mutableStateOf<String?>(null) }
     var isStartOpen by remember { mutableStateOf(false) }
@@ -217,6 +227,58 @@ fun LaunchwinWin11App() {
 
     val wallpaperDrawable = remember(context) {
         loadWallpaperDrawable(context, "desktop_bg")
+    }
+
+    val legacyPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        refreshTick++
+        statusMessage = "Izin penyimpanan diperbarui."
+    }
+
+    val requestFilePermissions: () -> Unit = {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try {
+                    context.startActivity(intent)
+                } catch (_: Exception) {
+                    val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(fallback)
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                legacyPermissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.READ_MEDIA_IMAGES,
+                        Manifest.permission.READ_MEDIA_VIDEO,
+                        Manifest.permission.READ_MEDIA_AUDIO
+                    )
+                )
+            } else {
+                legacyPermissionLauncher.launch(
+                    arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                )
+            }
+        } catch (_: Exception) {
+            statusMessage = "Buka Pengaturan > Izin aplikasi untuk mengaktifkan akses file."
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -253,7 +315,7 @@ fun LaunchwinWin11App() {
         allApps.drop(2).take(if (showMoreRecommended) 8 else 4)
     }
 
-    val explorerEntries = remember(currentDir, isExplorerOpen) {
+    val explorerEntries = remember(currentDir, isExplorerOpen, refreshTick) {
         listDirectoryEntries(currentDir)
     }
 
@@ -491,7 +553,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Jendela File Explorer ala Windows 11
+        // Jendela File Explorer ala Windows 11 + Tombol Minta Izin File
         if (isExplorerOpen) {
             Surface(
                 color = Color(0xF81B202C),
@@ -510,7 +572,6 @@ fun LaunchwinWin11App() {
                     .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Title Bar + Drag Handle
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -572,7 +633,6 @@ fun LaunchwinWin11App() {
                         }
                     }
 
-                    // Address Bar Path
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -592,9 +652,7 @@ fun LaunchwinWin11App() {
 
                     HorizontalDivider(color = Color(0x22FFFFFF))
 
-                    // Konten Utama: Sidebar Kiri + Grid Folder/File Kanan
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        // Sidebar Pinned & Drives
                         Column(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
@@ -636,16 +694,36 @@ fun LaunchwinWin11App() {
                                 val ext = Environment.getExternalStorageDirectory()
                                 if (ext != null && ext.canRead()) currentDir = ext
                             }
-                        }
 
-                        // Grid Folder & File
-                        if (explorerEntries.isEmpty()) {
+                            Spacer(modifier = Modifier.weight(1f))
+
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFF2563EB))
+                                    .clickable { requestFilePermissions() }
+                                    .padding(horizontal = 6.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "Minta Izin File",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
+                        if (explorerEntries.isEmpty()) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .padding(12.dp)
+                                    .padding(14.dp)
                             ) {
                                 Text(
                                     text = "Folder kosong atau akses penyimpanan terbatas.",
@@ -653,6 +731,21 @@ fun LaunchwinWin11App() {
                                     fontSize = 11.sp,
                                     textAlign = TextAlign.Center
                                 )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Button(
+                                    onClick = { requestFilePermissions() },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF2563EB),
+                                        contentColor = Color.White
+                                    )
+                                ) {
+                                    Text(
+                                        text = "Minta Izin File",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         } else {
                             LazyVerticalGrid(
@@ -714,7 +807,6 @@ fun LaunchwinWin11App() {
                         }
                     }
 
-                    // Status Bar Bawah Explorer
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1107,7 +1199,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Windows 11 Style + Tombol Explorer & Widget
+        // Taskbar Windows 11 Style
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
