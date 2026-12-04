@@ -19,6 +19,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -48,6 +56,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -70,16 +79,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,20 +113,21 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import java.io.File
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v4"
+private const val PREFS_NAME = "launchwin_win11_prefs_v5"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
 private const val KEY_WIDGET_VISIBLE = "widget_visible"
 private const val KEY_WIDGET_POS = "widget_pos"
-private const val KEY_FIRST_LOGIN_DONE = "first_login_done"
+private const val KEY_LOCK_CREATED = "lock_number_created"
+private const val KEY_LOCK_NUMBER_HASH = "lock_number_hash"
 private const val KEY_USER_NAME = "user_name"
-private const val KEY_USER_PIN = "user_pin"
 
 private val SETTINGS_CATEGORIES = listOf(
     "Home",
@@ -190,16 +205,36 @@ fun LaunchwinWin11App() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val allApps = remember { loadInstalledApps(context.packageManager, context.packageName) }
 
-    var isLoggedIn by remember { mutableStateOf(isFirstLoginCompleted(context)) }
+    var showIntroLoading by remember { mutableStateOf(true) }
+    var isLockCreated by remember { mutableStateOf(isLockNumberCreated(context)) }
+    var isUnlocked by remember { mutableStateOf(false) }
     var savedUserName by remember { mutableStateOf(loadSavedUserName(context)) }
 
-    if (!isLoggedIn) {
-        FirstTimeLoginScreen(
+    if (showIntroLoading) {
+        FirstEntryLoadingScreen(
+            hasExistingLock = isLockCreated,
+            onLoadingFinished = {
+                showIntroLoading = false
+            }
+        )
+        return
+    }
+
+    if (!isUnlocked) {
+        NumberLockScreen(
+            isLockAlreadyCreated = isLockCreated,
             initialName = savedUserName,
-            onLoginSuccess = { name, pin ->
-                saveFirstLogin(context, name, pin)
+            onCreateLockSuccess = { name, lockNumber ->
+                saveFirstLockNumber(context, name, lockNumber)
                 savedUserName = name
-                isLoggedIn = true
+                isLockCreated = true
+                isUnlocked = true
+            },
+            onVerifyLockNumber = { enteredNumber ->
+                verifyLockNumber(context, enteredNumber)
+            },
+            onUnlockSuccess = {
+                isUnlocked = true
             }
         )
         return
@@ -961,7 +996,6 @@ fun LaunchwinWin11App() {
                     .border(1.dp, Color(0xFFD0D7DE), RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Title Bar Terang
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1026,7 +1060,6 @@ fun LaunchwinWin11App() {
                         }
                     }
 
-                    // Address / Breadcrumb Bar Terang
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -1044,7 +1077,6 @@ fun LaunchwinWin11App() {
                         )
                     }
 
-                    // Action Bar Terang
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1097,7 +1129,6 @@ fun LaunchwinWin11App() {
 
                     HorizontalDivider(color = Color(0xFFE2E8F0))
 
-                    // Sidebar Terang + Grid Konten Terang
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1236,7 +1267,6 @@ fun LaunchwinWin11App() {
                         }
                     }
 
-                    // Status Bar Terang
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1685,10 +1715,10 @@ fun LaunchwinWin11App() {
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color(0x55272C37))
                                 .clickable {
-                                    resetFirstLogin(context)
                                     isStartOpen = false
                                     isSettingsOpen = false
-                                    isLoggedIn = false
+                                    isExplorerOpen = false
+                                    isUnlocked = false
                                 }
                         ) {
                             Text(
@@ -1793,6 +1823,393 @@ fun LaunchwinWin11App() {
                             fontSize = 10.sp
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FirstEntryLoadingScreen(
+    hasExistingLock: Boolean,
+    onLoadingFinished: () -> Unit
+) {
+    var rawProgress by remember { mutableStateOf(0f) }
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "loadingProgress"
+    )
+
+    val infiniteTransition = rememberInfiniteTransition(label = "loadingPulse")
+    val ringAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "ringAngle"
+    )
+    val logoScale by infiniteTransition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "logoScale"
+    )
+
+    LaunchedEffect(Unit) {
+        val steps = listOf(0.18f, 0.42f, 0.68f, 0.89f, 1.0f)
+        for (target in steps) {
+            rawProgress = target
+            delay(420L)
+        }
+        delay(220L)
+        onLoadingFinished()
+    }
+
+    val statusText = when {
+        animatedProgress < 0.30f -> "Memuat komponen Launchwin..."
+        animatedProgress < 0.60f -> "Menyiapkan desktop & widget..."
+        animatedProgress < 0.85f -> if (hasExistingLock) "Memverifikasi kunci nomor..." else "Menyiapkan kunci nomor pertama..."
+        else -> "Hampir siap..."
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF050B16),
+                        Color(0xFF0B1F42),
+                        Color(0xFF133875),
+                        Color(0xFF071124)
+                    )
+                )
+            )
+            .padding(24.dp)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                color = Color(0x2838BDF8),
+                radius = size.minDimension * 0.44f,
+                center = Offset(size.width * 0.5f, size.height * 0.38f)
+            )
+            drawCircle(
+                color = Color(0x222563EB),
+                radius = size.minDimension * 0.62f,
+                center = Offset(size.width * 0.5f, size.height * 0.55f)
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(112.dp)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFF38BDF8),
+                                Color(0xFF60A5FA),
+                                Color.Transparent
+                            )
+                        ),
+                        startAngle = ringAngle,
+                        sweepAngle = 260f,
+                        useCenter = false,
+                        style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(78.dp)
+                        .scale(logoScale)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            brush = Brush.linearGradient(
+                                colors = listOf(Color(0xFF2563EB), Color(0xFF0284C7))
+                            )
+                        )
+                        .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+                ) {
+                    Text(
+                        text = "W11",
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Text(
+                text = "LAUNCHWIN OS",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 2.sp
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = statusText,
+                color = Color(0xFFBAE6FD),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            LinearProgressIndicator(
+                progress = { animatedProgress.coerceIn(0f, 1f) },
+                color = Color(0xFF38BDF8),
+                trackColor = Color(0x33FFFFFF),
+                modifier = Modifier
+                    .fillMaxWidth(0.76f)
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(99.dp))
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "${(animatedProgress * 100f).roundToInt().coerceIn(0, 100)}%",
+                color = Color(0xFF93C5FD),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.alpha(0.95f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun NumberLockScreen(
+    isLockAlreadyCreated: Boolean,
+    initialName: String,
+    onCreateLockSuccess: (String, String) -> Unit,
+    onVerifyLockNumber: (String) -> Boolean,
+    onUnlockSuccess: () -> Unit
+) {
+    var nameInput by remember { mutableStateOf(initialName) }
+    var numberInput by remember { mutableStateOf("") }
+    var confirmNumberInput by remember { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF070D1A),
+                        Color(0xFF0F2347),
+                        Color(0xFF173A7A)
+                    )
+                )
+            )
+            .padding(20.dp)
+    ) {
+        Surface(
+            color = Color(0xF0121826),
+            shape = RoundedCornerShape(20.dp),
+            shadowElevation = 18.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1D4ED8))
+                ) {
+                    Text(
+                        text = "🔐",
+                        fontSize = 26.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = if (isLockAlreadyCreated) "Kunci Nomor Aktif" else "Buat Kunci Nomor Pertama",
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = if (isLockAlreadyCreated) {
+                        "Masukkan nomor pertama yang sudah dibuat untuk masuk ke ${initialName.ifBlank { "akun ini" }}."
+                    } else {
+                        "Nomor pertama yang kamu buat akan terkunci permanen. Hanya nomor ini yang bisa dipakai login."
+                    },
+                    color = Color(0xFF94A3B8),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                if (!isLockAlreadyCreated) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = {
+                            nameInput = it
+                            errorMessage = null
+                        },
+                        label = { Text("Nama Pengguna", color = Color(0xFF94A3B8)) },
+                        placeholder = { Text("Contoh: Arianto", color = Color(0xFF64748B)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF38BDF8),
+                            unfocusedBorderColor = Color(0xFF334155),
+                            cursorColor = Color(0xFF38BDF8)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
+                OutlinedTextField(
+                    value = numberInput,
+                    onValueChange = { raw ->
+                        numberInput = raw.filter { it.isDigit() }
+                        errorMessage = null
+                    },
+                    label = {
+                        Text(
+                            text = if (isLockAlreadyCreated) "Nomor Kunci Pertama" else "Buat Nomor Kunci (Angka)",
+                            color = Color(0xFF94A3B8)
+                        )
+                    },
+                    placeholder = { Text("Minimal 4 digit angka", color = Color(0xFF64748B)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    visualTransformation = PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color(0xFF38BDF8),
+                        unfocusedBorderColor = Color(0xFF334155),
+                        cursorColor = Color(0xFF38BDF8)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (!isLockAlreadyCreated) {
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = confirmNumberInput,
+                        onValueChange = { raw ->
+                            confirmNumberInput = raw.filter { it.isDigit() }
+                            errorMessage = null
+                        },
+                        label = { Text("Ulangi Nomor Kunci", color = Color(0xFF94A3B8)) },
+                        placeholder = { Text("Ketik ulang nomor yang sama", color = Color(0xFF64748B)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF38BDF8),
+                            unfocusedBorderColor = Color(0xFF334155),
+                            cursorColor = Color(0xFF38BDF8)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (errorMessage != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = errorMessage.orEmpty(),
+                        color = Color(0xFFF87171),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Button(
+                    onClick = {
+                        if (!isLockAlreadyCreated) {
+                            val cleanName = nameInput.trim()
+                            if (cleanName.isEmpty()) {
+                                errorMessage = "Nama pengguna wajib diisi."
+                                return@Button
+                            }
+                            if (numberInput.length < 4) {
+                                errorMessage = "Kunci nomor minimal 4 digit angka."
+                                return@Button
+                            }
+                            if (numberInput != confirmNumberInput) {
+                                errorMessage = "Konfirmasi nomor tidak sama. Pastikan sama persis."
+                                return@Button
+                            }
+                            onCreateLockSuccess(cleanName, numberInput)
+                        } else {
+                            if (numberInput.isBlank()) {
+                                errorMessage = "Masukkan nomor kunci terlebih dahulu."
+                                return@Button
+                            }
+                            if (onVerifyLockNumber(numberInput)) {
+                                onUnlockSuccess()
+                            } else {
+                                errorMessage = "Nomor salah! Hanya bisa login dengan nomor pertama yang dibuat."
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2563EB),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = if (isLockAlreadyCreated) "Buka Kunci & Masuk" else "Kunci & Simpan Nomor",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -2009,163 +2426,6 @@ private fun openFileWithExternalApp(
 }
 
 @Composable
-private fun FirstTimeLoginScreen(
-    initialName: String,
-    onLoginSuccess: (String, String) -> Unit
-) {
-    var nameInput by remember { mutableStateOf(initialName) }
-    var pinInput by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF070D1A),
-                        Color(0xFF0F2347),
-                        Color(0xFF173A7A)
-                    )
-                )
-            )
-            .padding(20.dp)
-    ) {
-        Surface(
-            color = Color(0xF0121826),
-            shape = RoundedCornerShape(20.dp),
-            shadowElevation = 18.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(22.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1D4ED8))
-                ) {
-                    Text(
-                        text = "W11",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = "Login Pertama Kali",
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = "Siapkan profil pengguna untuk memulai Launchwin",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = {
-                        nameInput = it
-                        errorMessage = null
-                    },
-                    label = { Text("Nama Pengguna", color = Color(0xFF94A3B8)) },
-                    placeholder = { Text("Contoh: Arianto", color = Color(0xFF64748B)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFF38BDF8),
-                        unfocusedBorderColor = Color(0xFF334155),
-                        cursorColor = Color(0xFF38BDF8)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = pinInput,
-                    onValueChange = {
-                        pinInput = it
-                        errorMessage = null
-                    },
-                    label = { Text("PIN / Sandi (Opsional)", color = Color(0xFF94A3B8)) },
-                    placeholder = { Text("Masukkan PIN jika diperlukan", color = Color(0xFF64748B)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFF38BDF8),
-                        unfocusedBorderColor = Color(0xFF334155),
-                        cursorColor = Color(0xFF38BDF8)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (errorMessage != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = errorMessage.orEmpty(),
-                        color = Color(0xFFF87171),
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                Button(
-                    onClick = {
-                        val cleanName = nameInput.trim()
-                        if (cleanName.isEmpty()) {
-                            errorMessage = "Nama pengguna wajib diisi untuk login pertama kali."
-                        } else {
-                            onLoginSuccess(cleanName, pinInput.trim())
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF2563EB),
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Text(
-                        text = "Masuk ke Launchwin",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun AnimatedWallpaperView(
     drawable: Drawable,
     modifier: Modifier = Modifier
@@ -2364,10 +2624,20 @@ private fun saveWidgetPosition(context: Context, pos: Pair<Float, Float>) {
     }
 }
 
-private fun isFirstLoginCompleted(context: Context): Boolean {
+private fun hashLockNumber(rawNumber: String): String {
     return try {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_FIRST_LOGIN_DONE, false)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val bytes = digest.digest("launchwin_lock:$rawNumber".toByteArray(Charsets.UTF_8))
+        bytes.joinToString("") { "%02x".format(it) }
+    } catch (_: Exception) {
+        rawNumber
+    }
+}
+
+private fun isLockNumberCreated(context: Context): Boolean {
+    return try {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.getBoolean(KEY_LOCK_CREATED, false) && !prefs.getString(KEY_LOCK_NUMBER_HASH, "").isNullOrBlank()
     } catch (_: Exception) {
         false
     }
@@ -2383,25 +2653,28 @@ private fun loadSavedUserName(context: Context): String {
     }
 }
 
-private fun saveFirstLogin(context: Context, name: String, pin: String) {
+private fun saveFirstLockNumber(context: Context, name: String, lockNumber: String) {
     try {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_USER_NAME, name)
-            .putString(KEY_USER_PIN, pin)
-            .putBoolean(KEY_FIRST_LOGIN_DONE, true)
-            .apply()
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_LOCK_CREATED, false)) {
+            prefs.edit()
+                .putString(KEY_USER_NAME, name)
+                .putString(KEY_LOCK_NUMBER_HASH, hashLockNumber(lockNumber))
+                .putBoolean(KEY_LOCK_CREATED, true)
+                .apply()
+        }
     } catch (_: Exception) {
     }
 }
 
-private fun resetFirstLogin(context: Context) {
-    try {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_FIRST_LOGIN_DONE, false)
-            .apply()
+private fun verifyLockNumber(context: Context, enteredNumber: String): Boolean {
+    return try {
+        val savedHash = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LOCK_NUMBER_HASH, "")
+            .orEmpty()
+        savedHash.isNotBlank() && savedHash == hashLockNumber(enteredNumber)
     } catch (_: Exception) {
+        false
     }
 }
 
