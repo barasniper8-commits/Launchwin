@@ -55,6 +55,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -210,11 +212,12 @@ fun LaunchwinWin11App() {
     var widgetOffset by remember { mutableStateOf(loadWidgetPosition(context)) }
 
     var isExplorerOpen by remember { mutableStateOf(false) }
-    var explorerOffset by remember { mutableStateOf(Pair(16f, 44f)) }
+    var explorerOffset by remember { mutableStateOf(Pair(12f, 34f)) }
     var currentDir by remember { mutableStateOf(resolveInitialExplorerDir(context)) }
     var selectedFileName by remember { mutableStateOf<String?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
+    var isSettingsOpen by remember { mutableStateOf(false) }
     var draggedPackage by remember { mutableStateOf<String?>(null) }
     var isStartOpen by remember { mutableStateOf(false) }
     var showAllAppsInStart by remember { mutableStateOf(false) }
@@ -367,8 +370,9 @@ fun LaunchwinWin11App() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 66.dp)
-                .clickable(enabled = isStartOpen) {
+                .clickable(enabled = isStartOpen || isSettingsOpen) {
                     isStartOpen = false
+                    isSettingsOpen = false
                 }
         ) {
             if (statusMessage != null) {
@@ -555,12 +559,130 @@ fun LaunchwinWin11App() {
             }
         }
 
+        // Panel Settings (pengaturan Widget berada di sini)
+        if (isSettingsOpen) {
+            GlassSurfaceBox(
+                shape = RoundedCornerShape(16.dp),
+                glassColor = Color(0x66131823),
+                borderColor = Color(0x4DFFFFFF),
+                blurRadius = 20.dp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth()
+                    .zIndex(38f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "⚙️ Settings",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Color(0x66272C37))
+                                .clickable { isSettingsOpen = false }
+                        ) {
+                            Text(text = "✕", color = Color.White, fontSize = 12.sp)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = Color(0x28FFFFFF))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x381E293B))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Widget",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Tampilkan widget jam, baterai & storage di desktop",
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 10.sp
+                            )
+                        }
+                        Switch(
+                            checked = isWidgetVisible,
+                            onCheckedChange = { checked ->
+                                isWidgetVisible = checked
+                                saveWidgetVisible(context, checked)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = Color(0xFF2563EB),
+                                uncheckedThumbColor = Color(0xFFCBD5E1),
+                                uncheckedTrackColor = Color(0x55334155)
+                            )
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x381E293B))
+                            .clickable { requestFilePermissions() }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Izin Penyimpanan File",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Buka pengaturan akses file untuk File Explorer",
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 10.sp
+                            )
+                        }
+                        Text(
+                            text = "Atur >",
+                            color = Color(0xFF93C5FD),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+
         // Jendela File Explorer ala Windows 11 (dibuka dari tombol Files di Start Menu)
         if (isExplorerOpen) {
             Surface(
-                color = Color(0xF81B202C),
+                color = Color(0xFA181D28),
                 shape = RoundedCornerShape(14.dp),
-                shadowElevation = 20.dp,
+                shadowElevation = 22.dp,
                 modifier = Modifier
                     .zIndex(35f)
                     .offset {
@@ -569,17 +691,18 @@ fun LaunchwinWin11App() {
                             y = explorerOffset.second.roundToInt()
                         )
                     }
-                    .fillMaxWidth(0.95f)
-                    .fillMaxHeight(0.80f)
-                    .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(14.dp))
+                    .fillMaxWidth(0.96f)
+                    .fillMaxHeight(0.82f)
+                    .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
+                    // Tab / Title Bar
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF141822))
+                            .background(Color(0xFF121620))
                             .pointerInput(Unit) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
@@ -591,7 +714,10 @@ fun LaunchwinWin11App() {
                             }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text(text = "📁", fontSize = 13.sp)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
@@ -635,16 +761,17 @@ fun LaunchwinWin11App() {
                         }
                     }
 
+                    // Address / Breadcrumb Bar
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF1E2432))
+                            .background(Color(0xFF1B2130))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = currentDir.absolutePath,
-                            color = Color(0xFFCBD5E1),
+                            text = "🏠 > ${currentDir.absolutePath}",
+                            color = Color(0xFFE2E8F0),
                             fontSize = 10.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -652,15 +779,65 @@ fun LaunchwinWin11App() {
                         )
                     }
 
+                    // Command / Action Bar (Refresh & Izin File)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF161B26))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF252C3B))
+                                    .clickable {
+                                        refreshTick++
+                                        statusMessage = "Folder diperbarui."
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "↻ Refresh",
+                                    color = Color(0xFFE2E8F0),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF2563EB))
+                                    .clickable { requestFilePermissions() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "🔓 Minta Izin File",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (currentDir.canRead()) "Readable" else "Terbatas",
+                            color = if (currentDir.canRead()) Color(0xFF38BDF8) else Color(0xFFF87171),
+                            fontSize = 10.sp
+                        )
+                    }
+
                     HorizontalDivider(color = Color(0x22FFFFFF))
 
+                    // Sidebar (Pinned & Drives) + Main Content Grid
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
-                                .width(104.dp)
+                                .width(106.dp)
                                 .fillMaxHeight()
-                                .background(Color(0xFF161B26))
+                                .background(Color(0xFF141923))
                                 .padding(8.dp)
                         ) {
                             Text(
@@ -669,18 +846,18 @@ fun LaunchwinWin11App() {
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            ExplorerNavItem(label = "Home") {
+                            ExplorerNavItem(label = "🏠 Home") {
                                 currentDir = resolveInitialExplorerDir(context)
                             }
-                            ExplorerNavItem(label = "Download") {
+                            ExplorerNavItem(label = "⬇️ Download") {
                                 val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                                 if (dl != null && dl.exists() && dl.canRead()) currentDir = dl
                             }
-                            ExplorerNavItem(label = "Documents") {
+                            ExplorerNavItem(label = "📄 Documents") {
                                 val doc = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
                                 if (doc != null && doc.exists() && doc.canRead()) currentDir = doc
                             }
-                            ExplorerNavItem(label = "Pictures") {
+                            ExplorerNavItem(label = "🖼️ Pictures") {
                                 val pic = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
                                 if (pic != null && pic.exists() && pic.canRead()) currentDir = pic
                             }
@@ -691,30 +868,10 @@ fun LaunchwinWin11App() {
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            ExplorerNavItem(label = "Storage (C:)") {
+                            ExplorerNavItem(label = "💾 Storage (C:)") {
                                 @Suppress("DEPRECATION")
                                 val ext = Environment.getExternalStorageDirectory()
                                 if (ext != null && ext.canRead()) currentDir = ext
-                            }
-
-                            Spacer(modifier = Modifier.weight(1f))
-
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(Color(0xFF2563EB))
-                                    .clickable { requestFilePermissions() }
-                                    .padding(horizontal = 6.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    text = "Minta Izin File",
-                                    color = Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center
-                                )
                             }
                         }
 
@@ -767,7 +924,7 @@ fun LaunchwinWin11App() {
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(
                                                 if (isSelected) Color(0xFF2563EB).copy(alpha = 0.35f)
-                                                else Color(0xFF222836)
+                                                else Color(0xFF202634)
                                             )
                                             .border(
                                                 width = if (isSelected) 1.dp else 0.dp,
@@ -791,7 +948,7 @@ fun LaunchwinWin11App() {
                                             .padding(6.dp)
                                     ) {
                                         Text(
-                                            text = if (entry.isDirectory) "📂" else fileEmojiFor(entry.name),
+                                            text = if (entry.isDirectory) "📁" else fileEmojiFor(entry.name),
                                             fontSize = 24.sp
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
@@ -809,12 +966,13 @@ fun LaunchwinWin11App() {
                         }
                     }
 
+                    // Status Bar
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF141822))
+                            .background(Color(0xFF121620))
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -834,7 +992,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Start Menu Glass Blur Transparan + Tombol Files di dalamnya
+        // Start Menu Glass Blur Transparan + Tombol Files & Settings di dalamnya
         if (isStartOpen) {
             GlassSurfaceBox(
                 shape = RoundedCornerShape(16.dp),
@@ -888,37 +1046,74 @@ fun LaunchwinWin11App() {
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Tombol cepat Files (File Explorer) di dalam Start Menu
+                    // Tombol cepat Files dan Settings di dalam Start Menu
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0x441E293B))
-                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
-                            .clickable {
-                                isStartOpen = false
-                                isExplorerOpen = true
-                            }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(text = "📁", fontSize = 14.sp)
-                            Spacer(modifier = Modifier.width(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x441E293B))
+                                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    isStartOpen = false
+                                    isSettingsOpen = false
+                                    isExplorerOpen = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(text = "📁", fontSize = 13.sp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Files",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                             Text(
-                                text = "Files",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
+                                text = ">",
+                                color = Color(0xFF93C5FD),
+                                fontSize = 11.sp
                             )
                         }
-                        Text(
-                            text = "Open Explorer >",
-                            color = Color(0xFF93C5FD),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x441E293B))
+                                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    isStartOpen = false
+                                    isExplorerOpen = false
+                                    isSettingsOpen = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(text = "⚙️", fontSize = 13.sp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Settings",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Text(
+                                text = ">",
+                                color = Color(0xFF93C5FD),
+                                fontSize = 11.sp
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -1221,6 +1416,7 @@ fun LaunchwinWin11App() {
                                 .clickable {
                                     resetFirstLogin(context)
                                     isStartOpen = false
+                                    isSettingsOpen = false
                                     isLoggedIn = false
                                 }
                         ) {
@@ -1236,7 +1432,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Glass Blur Transparan Windows 11 Style
+        // Taskbar Glass Blur Transparan Windows 11 Style (tanpa tombol Widget terpisah)
         GlassSurfaceBox(
             shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
             glassColor = Color(0x4D10141D),
@@ -1265,7 +1461,10 @@ fun LaunchwinWin11App() {
                             .size(36.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isStartOpen) Color(0x992563EB) else Color(0x441D2432))
-                            .clickable { isStartOpen = !isStartOpen }
+                            .clickable {
+                                isStartOpen = !isStartOpen
+                                if (isStartOpen) isSettingsOpen = false
+                            }
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1279,27 +1478,7 @@ fun LaunchwinWin11App() {
                         }
                     }
 
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isWidgetVisible) Color(0x990F766E) else Color(0x441D2432))
-                            .clickable {
-                                isWidgetVisible = !isWidgetVisible
-                                saveWidgetVisible(context, isWidgetVisible)
-                            }
-                            .padding(horizontal = 8.dp)
-                    ) {
-                        Text(
-                            text = "Widget",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    desktopApps.take(2).forEach { app ->
+                    desktopApps.take(3).forEach { app ->
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -1318,7 +1497,10 @@ fun LaunchwinWin11App() {
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0x331E293B))
-                        .clickable { isStartOpen = !isStartOpen }
+                        .clickable {
+                            isSettingsOpen = !isSettingsOpen
+                            if (isSettingsOpen) isStartOpen = false
+                        }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
