@@ -388,9 +388,9 @@ fun LaunchwinWin11App() {
             if (isWidgetVisible) {
                 GlassSurfaceBox(
                     shape = RoundedCornerShape(16.dp),
-                    glassColor = Color(0x4D111827),
-                    borderColor = Color(0x48FFFFFF),
-                    blurRadius = 18.dp,
+                    glassColor = Color(0x4A111827),
+                    borderColor = Color(0x4DFFFFFF),
+                    blurRadius = 20.dp,
                     modifier = Modifier
                         .width(230.dp)
                         .zIndex(12f)
@@ -555,7 +555,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Jendela File Explorer ala Windows 11 + Tombol Minta Izin File
+        // Jendela File Explorer ala Windows 11 (dibuka dari tombol Files di Start Menu)
         if (isExplorerOpen) {
             Surface(
                 color = Color(0xF81B202C),
@@ -834,18 +834,18 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Start Menu Windows 11 Style
+        // Start Menu Glass Blur Transparan + Tombol Files di dalamnya
         if (isStartOpen) {
-            Surface(
-                color = Color(0xF5191D26),
-                shape = RoundedCornerShape(14.dp),
-                shadowElevation = 18.dp,
+            GlassSurfaceBox(
+                shape = RoundedCornerShape(16.dp),
+                glassColor = Color(0x59151A24),
+                borderColor = Color(0x4DFFFFFF),
+                blurRadius = 22.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(start = 10.dp, end = 10.dp, bottom = 62.dp)
                     .fillMaxWidth()
                     .fillMaxHeight(0.76f)
-                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(14.dp))
                     .zIndex(30f)
             ) {
                 Column(
@@ -859,7 +859,7 @@ fun LaunchwinWin11App() {
                         placeholder = {
                             Text(
                                 text = "Type here to search",
-                                color = Color(0xFF9CA3AF),
+                                color = Color(0xFFCBD5E1),
                                 fontSize = 13.sp
                             )
                         },
@@ -867,18 +867,18 @@ fun LaunchwinWin11App() {
                             Text(
                                 text = "🔍",
                                 fontSize = 14.sp,
-                                color = Color(0xFF9CA3AF)
+                                color = Color(0xFFE2E8F0)
                             )
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(20.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF242933),
-                            unfocusedContainerColor = Color(0xFF242933),
+                            focusedContainerColor = Color(0x55242933),
+                            unfocusedContainerColor = Color(0x44242933),
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
                             focusedBorderColor = Color(0xFF60A5FA),
-                            unfocusedBorderColor = Color(0xFF374151),
+                            unfocusedBorderColor = Color(0x44FFFFFF),
                             cursorColor = Color(0xFF60A5FA)
                         ),
                         modifier = Modifier
@@ -886,7 +886,42 @@ fun LaunchwinWin11App() {
                             .height(50.dp)
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Tombol cepat Files (File Explorer) di dalam Start Menu
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x441E293B))
+                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
+                            .clickable {
+                                isStartOpen = false
+                                isExplorerOpen = true
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(text = "📁", fontSize = 14.sp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Files",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Text(
+                            text = "Open Explorer >",
+                            color = Color(0xFF93C5FD),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     if (!showAllAppsInStart && searchQuery.isBlank()) {
                         Row(
@@ -905,7 +940,7 @@ fun LaunchwinWin11App() {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF272C37))
+                                    .background(Color(0x4D272C37))
                                     .clickable { showAllAppsInStart = true }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
@@ -927,7 +962,7 @@ fun LaunchwinWin11App() {
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(185.dp)
+                                .height(175.dp)
                         ) {
                             items(pinnedAppsForStart, key = { "pin_${it.packageName}" }) { app ->
                                 Column(
@@ -975,7 +1010,7 @@ fun LaunchwinWin11App() {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF272C37))
+                                    .background(Color(0x4D272C37))
                                     .clickable { showMoreRecommended = !showMoreRecommended }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
@@ -1020,7 +1055,7 @@ fun LaunchwinWin11App() {
                                         )
                                         Text(
                                             text = "Recently added • Storage ${storageInfo.formattedSummary}",
-                                            color = Color(0xFF9CA3AF),
+                                            color = Color(0xFFCBD5E1),
                                             fontSize = 10.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -1045,7 +1080,7 @@ fun LaunchwinWin11App() {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF2563EB))
+                                        .background(Color(0xAA2563EB))
                                         .clickable { showAllAppsInStart = false }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
@@ -1075,7 +1110,7 @@ fun LaunchwinWin11App() {
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF212631))
+                                        .background(Color(0x44212631))
                                         .clickable {
                                             launchApp(context, app.packageName)
                                         }
@@ -1099,7 +1134,7 @@ fun LaunchwinWin11App() {
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(if (isPinned) Color(0xFF0F766E) else Color(0xFF2563EB))
+                                            .background(if (isPinned) Color(0xBB0F766E) else Color(0xBB2563EB))
                                             .clickable {
                                                 if (isPinned) {
                                                     desktopPackages.remove(app.packageName)
@@ -1138,7 +1173,7 @@ fun LaunchwinWin11App() {
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider(color = Color(0x22FFFFFF))
+                    HorizontalDivider(color = Color(0x33FFFFFF))
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Row(
@@ -1182,7 +1217,7 @@ fun LaunchwinWin11App() {
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF272C37))
+                                .background(Color(0x55272C37))
                                 .clickable {
                                     resetFirstLogin(context)
                                     isStartOpen = false
@@ -1204,8 +1239,8 @@ fun LaunchwinWin11App() {
         // Taskbar Glass Blur Transparan Windows 11 Style
         GlassSurfaceBox(
             shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-            glassColor = Color(0x5210141D),
-            borderColor = Color(0x45FFFFFF),
+            glassColor = Color(0x4D10141D),
+            borderColor = Color(0x48FFFFFF),
             blurRadius = 20.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -1242,23 +1277,6 @@ fun LaunchwinWin11App() {
                                 Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
                             }
                         }
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isExplorerOpen) Color(0x992563EB) else Color(0x441D2432))
-                            .clickable { isExplorerOpen = !isExplorerOpen }
-                            .padding(horizontal = 8.dp)
-                    ) {
-                        Text(
-                            text = "📁 Files",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
                     }
 
                     Box(
