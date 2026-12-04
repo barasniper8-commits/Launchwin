@@ -50,12 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -166,6 +166,10 @@ fun LaunchwinWin11App() {
     var batteryLevel by remember { mutableStateOf(readBatteryPercent(context)) }
     var storageInfo by remember { mutableStateOf(readStorageInfo()) }
 
+    val wallpaperDrawable = remember(context) {
+        loadWallpaperDrawable(context, "desktop_bg")
+    }
+
     LaunchedEffect(Unit) {
         while (true) {
             currentTime = formatNow("HH:mm")
@@ -192,24 +196,32 @@ fun LaunchwinWin11App() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF060911))
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF091326),
+                        Color(0xFF102A54),
+                        Color(0xFF1D4ED8),
+                        Color(0xFF0E7490)
+                    )
+                )
+            )
     ) {
-        // Wallpaper Desktop dari res/drawable/desktop_bg.webp
-        Image(
-            painter = painterResource(id = R.drawable.desktop_bg),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (wallpaperDrawable != null) {
+            AppIconImage(
+                drawable = wallpaperDrawable,
+                sizeDp = 1,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                maxBitmapSize = 1080
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x38050811))
+            )
+        }
 
-        // Lapisan gelap tipis agar ikon dan teks mudah dibaca
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0x38050811))
-        )
-
-        // Area Desktop (maksimal 8 ikon yang dapat digeser satu per satu)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -302,7 +314,6 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Start Menu Windows 11 Style (tetap terbuka saat aplikasi diklik)
         if (isStartOpen) {
             Surface(
                 color = Color(0xF2141923),
@@ -501,7 +512,6 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Windows 11 Style di bagian bawah
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -573,12 +583,38 @@ fun LaunchwinWin11App() {
     }
 }
 
+private fun loadWallpaperDrawable(context: Context, drawableName: String): Drawable? {
+    return try {
+        val resId = context.resources.getIdentifier(drawableName, "drawable", context.packageName)
+        if (resId != 0) {
+            androidx.core.content.ContextCompat.getDrawable(context, resId)
+        } else {
+            null
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
 @Composable
-private fun AppIconImage(drawable: Drawable, sizeDp: Int) {
-    val bitmap = remember(drawable) {
+private fun AppIconImage(
+    drawable: Drawable,
+    sizeDp: Int,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    maxBitmapSize: Int = 192
+) {
+    val bitmap = remember(drawable, maxBitmapSize) {
         try {
-            val w = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth.coerceAtMost(192) else 128
-            val h = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight.coerceAtMost(192) else 128
+            val rawW = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 128
+            val rawH = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 128
+            val scale = minOf(
+                maxBitmapSize.toFloat() / rawW.coerceAtLeast(1),
+                maxBitmapSize.toFloat() / rawH.coerceAtLeast(1),
+                1f
+            )
+            val w = (rawW * scale).roundToInt().coerceAtLeast(1)
+            val h = (rawH * scale).roundToInt().coerceAtLeast(1)
             drawable.toBitmap(width = w, height = h).asImageBitmap()
         } catch (_: Exception) {
             null
@@ -589,11 +625,16 @@ private fun AppIconImage(drawable: Drawable, sizeDp: Int) {
         Image(
             bitmap = bitmap,
             contentDescription = null,
-            modifier = Modifier
-                .size(sizeDp.dp)
-                .clip(RoundedCornerShape(10.dp))
+            contentScale = contentScale,
+            modifier = if (modifier == Modifier) {
+                Modifier
+                    .size(sizeDp.dp)
+                    .clip(RoundedCornerShape(10.dp))
+            } else {
+                modifier
+            }
         )
-    } else {
+    } else if (modifier == Modifier) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
