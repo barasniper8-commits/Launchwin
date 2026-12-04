@@ -65,6 +65,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -250,6 +252,7 @@ fun LaunchwinWin11App() {
         NumberLockScreen(
             isLockAlreadyCreated = isLockCreated,
             initialName = savedUserName,
+            savedUserName = savedUserName,
             wallpaperDrawable = wallpaperDrawable,
             onCreateLockSuccess = { name, lockNumber ->
                 saveFirstLockNumber(context, name, lockNumber)
@@ -2269,6 +2272,7 @@ private fun FirstEntryLoadingScreen(
 private fun NumberLockScreen(
     isLockAlreadyCreated: Boolean,
     initialName: String,
+    savedUserName: String,
     wallpaperDrawable: Drawable?,
     onCreateLockSuccess: (String, String) -> Unit,
     onVerifyLockNumber: (String) -> Boolean,
@@ -2532,7 +2536,7 @@ private fun NumberLockScreen(
                     .padding(horizontal = 10.dp, vertical = 18.dp)
             ) {
                 Text(
-                    text = if (isSignUpMode) "Login |" else "Login |",
+                    text = "Login |",
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
