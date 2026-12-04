@@ -114,23 +114,16 @@ private const val KEY_FIRST_LOGIN_DONE = "first_login_done"
 private const val KEY_USER_NAME = "user_name"
 private const val KEY_USER_PIN = "user_pin"
 
-private enum class WinSettingsTab(val title: String, val icon: String) {
-    HOME("Home", "🏠"),
-    SYSTEM("System", "💻"),
-    BLUETOOTH("Bluetooth & devices", "🔵"),
-    NETWORK("Network & internet", "🌐"),
-    PERSONALIZATION("Personalization", "🎨"),
-    APPS("Apps", "📦"),
-    ACCOUNTS("Accounts", "👤"),
-    TIME_LANGUAGE("Time & language", "🕒"),
-    GAMING("Gaming", "🎮")
-}
-
-private data class FolderUsageItem(
-    val label: String,
-    val subtitle: String,
-    val icon: String,
-    val bytes: Long
+private val SETTINGS_CATEGORIES = listOf(
+    "Home",
+    "System",
+    "Bluetooth & devices",
+    "Network & internet",
+    "Personalization",
+    "Apps",
+    "Accounts",
+    "Time & language",
+    "Gaming"
 )
 
 data class InstalledAppItem(
@@ -149,10 +142,10 @@ data class StorageInfo(
     val formattedSummary: String
         get() = "${formatGb(usedBytes)} / ${formatGb(totalBytes)} GB"
 
-    val formattedTotalGb: String
-        get() = "${formatGb(totalBytes)} GB"
+    val totalGbFormatted: String
+        get() = formatGb(totalBytes)
 
-    private fun formatGb(bytes: Long): String {
+    fun formatGb(bytes: Long): String {
         val gb = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
         return String.format(Locale.US, "%.1f", gb)
     }
@@ -234,15 +227,15 @@ fun LaunchwinWin11App() {
     var widgetOffset by remember { mutableStateOf(loadWidgetPosition(context)) }
 
     var isExplorerOpen by remember { mutableStateOf(false) }
-    var explorerOffset by remember { mutableStateOf(Pair(12f, 34f)) }
+    var explorerOffset by remember { mutableStateOf(Pair(10f, 30f)) }
     var currentDir by remember { mutableStateOf(resolveInitialExplorerDir(context)) }
     var selectedFileName by remember { mutableStateOf<String?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
     var isSettingsOpen by remember { mutableStateOf(false) }
-    var settingsOffset by remember { mutableStateOf(Pair(10f, 30f)) }
-    var selectedSettingsTab by remember { mutableStateOf(WinSettingsTab.SYSTEM) }
-    var settingsSearchQuery by remember { mutableStateOf("") }
+    var settingsOffset by remember { mutableStateOf(Pair(10f, 28f)) }
+    var selectedSettingCategory by remember { mutableStateOf("System") }
+    var settingSearchQuery by remember { mutableStateOf("") }
 
     var draggedPackage by remember { mutableStateOf<String?>(null) }
     var isStartOpen by remember { mutableStateOf(false) }
@@ -350,8 +343,12 @@ fun LaunchwinWin11App() {
         listDirectoryEntries(currentDir)
     }
 
-    val folderBreakdown = remember(isSettingsOpen, selectedSettingsTab, refreshTick) {
-        if (isSettingsOpen) readStorageBreakdown(context) else emptyList()
+    val filteredSettingCategories = remember(settingSearchQuery) {
+        if (settingSearchQuery.isBlank()) {
+            SETTINGS_CATEGORIES
+        } else {
+            SETTINGS_CATEGORIES.filter { it.contains(settingSearchQuery.trim(), ignoreCase = true) }
+        }
     }
 
     Box(
@@ -588,20 +585,18 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Jendela Settings ala Windows 11 (Sidebar + Find a setting + Storage breakdown + Toggle Widget)
+        // Jendela Settings Windows 11 Style (Sidebar kiri + Detail panel kanan + Toggle Widget)
         if (isSettingsOpen) {
-            val filteredTabs = remember(settingsSearchQuery) {
-                if (settingsSearchQuery.isBlank()) {
-                    WinSettingsTab.entries
-                } else {
-                    WinSettingsTab.entries.filter {
-                        it.title.contains(settingsSearchQuery.trim(), ignoreCase = true)
-                    }
-                }
-            }
+            val initials = savedUserName
+                .trim()
+                .split(" ")
+                .filter { it.isNotBlank() }
+                .take(2)
+                .joinToString(" ") { it.first().uppercaseChar().toString() }
+                .ifBlank { "LW" }
 
             Surface(
-                color = Color(0xFBF4F7FB),
+                color = Color(0xFCF3F6FB),
                 shape = RoundedCornerShape(14.dp),
                 shadowElevation = 24.dp,
                 modifier = Modifier
@@ -614,16 +609,16 @@ fun LaunchwinWin11App() {
                     }
                     .fillMaxWidth(0.96f)
                     .fillMaxHeight(0.84f)
-                    .border(1.dp, Color(0xFFD6DEE9), RoundedCornerShape(14.dp))
+                    .border(1.dp, Color(0xFFD0D7DE), RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Title Bar ala Windows 11 Settings
+                    // Title Bar
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFEDF2F8))
+                            .background(Color(0xFFEAF0F8))
                             .pointerInput(Unit) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
@@ -636,63 +631,48 @@ fun LaunchwinWin11App() {
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "←",
-                                color = Color(0xFF1E293B),
-                                fontSize = 13.sp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        if (selectedSettingsTab != WinSettingsTab.HOME) {
-                                            selectedSettingsTab = WinSettingsTab.HOME
-                                        }
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = "←", color = Color(0xFF1F2937), fontSize = 13.sp)
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Settings",
-                                color = Color(0xFF0F172A),
+                                color = Color(0xFF111827),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFFE2E8F0))
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(5.dp))
                                     .clickable {
-                                        settingsOffset = Pair(10f, 30f)
+                                        settingsOffset = Pair(10f, 28f)
+                                        statusMessage = "Posisi jendela Settings direset."
                                     }
                             ) {
-                                Text(text = "□", color = Color(0xFF0F172A), fontSize = 11.sp)
+                                Text(text = "□", color = Color(0xFF374151), fontSize = 11.sp)
                             }
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(5.dp))
                                     .background(Color(0xFFFEE2E2))
                                     .clickable { isSettingsOpen = false }
                             ) {
-                                Text(text = "✕", color = Color(0xFF991B1B), fontSize = 11.sp)
+                                Text(text = "✕", color = Color(0xFFB91C1C), fontSize = 11.sp)
                             }
                         }
                     }
 
-                    HorizontalDivider(color = Color(0xFFE2E8F0))
-
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        // Left Navigation Sidebar
+                        // Left Sidebar
                         Column(
                             modifier = Modifier
                                 .width(136.dp)
                                 .fillMaxHeight()
-                                .background(Color(0xFFF1F5FA))
+                                .background(Color(0xFFEFF3F9))
                                 .padding(8.dp)
                         ) {
                             Row(
@@ -709,97 +689,86 @@ fun LaunchwinWin11App() {
                                         .background(Color(0xFF1D4ED8))
                                 ) {
                                     Text(
-                                        text = savedUserName.take(2).uppercase().ifBlank { "LW" },
+                                        text = initials,
                                         color = Color.White,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = savedUserName.ifBlank { "Launchwin User" },
-                                        color = Color(0xFF0F172A),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Local Account",
-                                        color = Color(0xFF64748B),
-                                        fontSize = 9.sp,
-                                        maxLines = 1
-                                    )
-                                }
+                                Text(
+                                    text = savedUserName.ifBlank { "Arianto" },
+                                    color = Color(0xFF111827),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
                             OutlinedTextField(
-                                value = settingsSearchQuery,
-                                onValueChange = { settingsSearchQuery = it },
+                                value = settingSearchQuery,
+                                onValueChange = { settingSearchQuery = it },
                                 placeholder = {
                                     Text(
                                         text = "Find a setting",
-                                        color = Color(0xFF64748B),
+                                        color = Color(0xFF6B7280),
                                         fontSize = 10.sp,
                                         maxLines = 1
                                     )
                                 },
-                                trailingIcon = {
-                                    Text(text = "🔍", fontSize = 10.sp)
-                                },
                                 singleLine = true,
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(7.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedContainerColor = Color.White,
                                     unfocusedContainerColor = Color.White,
-                                    focusedTextColor = Color(0xFF0F172A),
-                                    unfocusedTextColor = Color(0xFF0F172A),
+                                    focusedTextColor = Color(0xFF111827),
+                                    unfocusedTextColor = Color(0xFF111827),
                                     focusedBorderColor = Color(0xFF2563EB),
-                                    unfocusedBorderColor = Color(0xFFCBD5E1),
+                                    unfocusedBorderColor = Color(0xFFD1D5DB),
                                     cursorColor = Color(0xFF2563EB)
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(44.dp)
+                                    .height(40.dp)
                             )
 
                             Spacer(modifier = Modifier.height(8.dp))
 
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
                             ) {
-                                items(filteredTabs, key = { it.name }) { tab ->
-                                    val isSelected = selectedSettingsTab == tab
+                                items(filteredSettingCategories) { category ->
+                                    val isSelected = selectedSettingCategory == category
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(7.dp))
+                                            .clip(RoundedCornerShape(6.dp))
                                             .background(
-                                                if (isSelected) Color(0xFFDBEAFE)
-                                                else Color.Transparent
+                                                if (isSelected) Color(0xFFDCEAFE) else Color.Transparent
                                             )
-                                            .clickable { selectedSettingsTab = tab }
-                                            .padding(horizontal = 7.dp, vertical = 7.dp)
+                                            .clickable { selectedSettingCategory = category }
+                                            .padding(horizontal = 6.dp, vertical = 6.dp)
                                     ) {
                                         if (isSelected) {
                                             Box(
                                                 modifier = Modifier
                                                     .width(3.dp)
                                                     .height(14.dp)
-                                                    .background(Color(0xFF2563EB), RoundedCornerShape(2.dp))
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(Color(0xFF2563EB))
                                             )
                                             Spacer(modifier = Modifier.width(5.dp))
                                         }
-                                        Text(text = tab.icon, fontSize = 11.sp)
-                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = tab.title,
-                                            color = if (isSelected) Color(0xFF1E3A8A) else Color(0xFF1E293B),
+                                            text = "${settingIconFor(category)} $category",
+                                            color = if (isSelected) Color(0xFF1E3A8A) else Color(0xFF1F2937),
                                             fontSize = 10.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -808,209 +777,163 @@ fun LaunchwinWin11App() {
                             }
                         }
 
-                        // Right Settings Content Area
-                        LazyColumn(
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        // Right Detail Pane (mirip halaman Storage / Settings Windows 11)
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .background(Color(0xFFF9FBFD))
+                                .background(Color(0xFFF9FAFB))
+                                .padding(12.dp)
                         ) {
-                            item {
-                                Text(
-                                    text = "… > ${selectedSettingsTab.title} - ${storageInfo.formattedTotalGb}",
-                                    color = Color(0xFF0F172A),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Text(
+                                text = "... > $selectedSettingCategory (${storageInfo.totalGbFormatted} GB)",
+                                color = Color(0xFF111827),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Kartu pengaturan Widget Desktop (tersedia di semua tab agar mudah diakses)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Widget Desktop",
+                                        color = Color(0xFF111827),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Tampilkan / sembunyikan widget jam, baterai & storage",
+                                        color = Color(0xFF6B7280),
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Switch(
+                                    checked = isWidgetVisible,
+                                    onCheckedChange = { checked ->
+                                        isWidgetVisible = checked
+                                        saveWidgetVisible(context, checked)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = Color(0xFF2563EB),
+                                        uncheckedThumbColor = Color.White,
+                                        uncheckedTrackColor = Color(0xFF9CA3AF)
+                                    )
                                 )
                             }
 
-                            if (selectedSettingsTab == WinSettingsTab.SYSTEM || selectedSettingsTab == WinSettingsTab.HOME) {
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            ) {
                                 item {
-                                    Text(
-                                        text = "Storage • ${storageInfo.formattedSummary}",
-                                        color = Color(0xFF1E293B),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    LinearProgressIndicator(
-                                        progress = { storageInfo.ratio },
-                                        color = Color(0xFF2563EB),
-                                        trackColor = Color(0xFFE2E8F0),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(7.dp)
-                                            .clip(RoundedCornerShape(4.dp))
+                                    StorageCategoryRow(
+                                        icon = "💻",
+                                        title = "System & reserved",
+                                        subtitle = "System files help Launchwin run properly",
+                                        valueText = "${storageInfo.formatGb((storageInfo.totalBytes * 0.14f).toLong())} GB",
+                                        progress = 0.28f
                                     )
                                 }
-
-                                items(folderBreakdown, key = { it.label }) { item ->
-                                    val ratio = if (storageInfo.totalBytes > 0L) {
-                                        (item.bytes.toFloat() / storageInfo.totalBytes.toFloat()).coerceIn(0.02f, 1f)
-                                    } else 0.02f
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.White)
-                                            .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(8.dp))
-                                            .padding(10.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(text = item.icon, fontSize = 14.sp)
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = item.label,
-                                                    color = Color(0xFF0F172A),
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                            Text(
-                                                text = formatReadableSize(item.bytes),
-                                                color = Color(0xFF334155),
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = item.subtitle,
-                                            color = Color(0xFF64748B),
-                                            fontSize = 9.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        LinearProgressIndicator(
-                                            progress = { ratio },
-                                            color = Color(0xFF3B82F6),
-                                            trackColor = Color(0xFFE2E8F0),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(4.dp)
-                                                .clip(RoundedCornerShape(3.dp))
-                                        )
-                                    }
+                                item {
+                                    StorageCategoryRow(
+                                        icon = "📁",
+                                        title = "Storage used",
+                                        subtitle = "Current internal storage allocation",
+                                        valueText = storageInfo.formattedSummary,
+                                        progress = storageInfo.ratio
+                                    )
                                 }
-                            }
-
-                            if (selectedSettingsTab == WinSettingsTab.PERSONALIZATION || selectedSettingsTab == WinSettingsTab.HOME) {
                                 item {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(RoundedCornerShape(8.dp))
                                             .background(Color.White)
-                                            .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+                                            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
+                                            .clickable { requestFilePermissions() }
                                             .padding(10.dp)
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "Desktop Widget (Clock & Storage)",
-                                                color = Color(0xFF0F172A),
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold
+                                                text = "🔓 Minta Izin File",
+                                                color = Color(0xFF111827),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
                                             )
                                             Text(
-                                                text = "Tampilkan atau sembunyikan widget kaca di desktop",
-                                                color = Color(0xFF64748B),
-                                                fontSize = 10.sp
+                                                text = "Aktifkan akses penuh penyimpanan untuk File Explorer",
+                                                color = Color(0xFF6B7280),
+                                                fontSize = 9.sp
                                             )
                                         }
-                                        Switch(
-                                            checked = isWidgetVisible,
-                                            onCheckedChange = { checked ->
-                                                isWidgetVisible = checked
-                                                saveWidgetVisible(context, checked)
-                                            },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = Color.White,
-                                                checkedTrackColor = Color(0xFF2563EB),
-                                                uncheckedThumbColor = Color.White,
-                                                uncheckedTrackColor = Color(0xFFCBD5E1)
-                                            )
+                                        Text(
+                                            text = "Buka >",
+                                            color = Color(0xFF2563EB),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
-                            }
-
-                            item {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White)
-                                        .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
-                                        .clickable { requestFilePermissions() }
-                                        .padding(10.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "File Storage Permission",
-                                            color = Color(0xFF0F172A),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "Aktifkan akses baca folder & file di Android",
-                                            color = Color(0xFF64748B),
-                                            fontSize = 9.sp
-                                        )
-                                    }
-                                    Text(
-                                        text = "Grant >",
-                                        color = Color(0xFF2563EB),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-
-                            item {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White)
-                                        .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            openAndroidSystemSettings(context, selectedSettingsTab)
+                                item {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.White)
+                                            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                iconOffsets.clear()
+                                                widgetOffset = Pair(16f, 16f)
+                                                savePositions(context, iconOffsets)
+                                                saveWidgetPosition(context, widgetOffset)
+                                                statusMessage = "Posisi ikon & widget direset."
+                                            }
+                                            .padding(10.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "🔄 Reset Tata Letak Desktop",
+                                                color = Color(0xFF111827),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "Kembalikan posisi ikon desktop dan widget ke awal",
+                                                color = Color(0xFF6B7280),
+                                                fontSize = 9.sp
+                                            )
                                         }
-                                        .padding(10.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Android System Settings",
-                                            color = Color(0xFF0F172A),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "Buka pengaturan bawaan HP untuk ${selectedSettingsTab.title}",
-                                            color = Color(0xFF64748B),
-                                            fontSize = 9.sp
+                                            text = "Reset",
+                                            color = Color(0xFF2563EB),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
-                                    Text(
-                                        text = "Open >",
-                                        color = Color(0xFF2563EB),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
                                 }
                             }
                         }
@@ -1799,7 +1722,6 @@ fun LaunchwinWin11App() {
                             .background(if (isStartOpen) Color(0x992563EB) else Color(0x441D2432))
                             .clickable {
                                 isStartOpen = !isStartOpen
-                                if (isStartOpen) isSettingsOpen = false
                             }
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1865,76 +1787,78 @@ fun LaunchwinWin11App() {
     }
 }
 
-private fun readStorageBreakdown(context: Context): List<FolderUsageItem> {
-    val storage = readStorageInfo()
-    val docsBytes = calculateFolderSize(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS))
-    val picsBytes = calculateFolderSize(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES))
-    val vidsBytes = calculateFolderSize(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES))
-    val dlBytes = calculateFolderSize(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
-    val cacheBytes = calculateFolderSize(context.cacheDir)
-    val accounted = (docsBytes + picsBytes + vidsBytes + dlBytes + cacheBytes).coerceAtMost(storage.usedBytes)
-    val systemAndOther = (storage.usedBytes - accounted).coerceAtLeast(0L)
-
-    return listOf(
-        FolderUsageItem("System & reserved", "System files & app data", "💻", systemAndOther),
-        FolderUsageItem("Documents", "Manage the Documents folder", "📁", docsBytes),
-        FolderUsageItem("Downloads", "Downloaded files & installers", "⬇️", dlBytes),
-        FolderUsageItem("Pictures", "Manage the Pictures folder", "🖼️", picsBytes),
-        FolderUsageItem("Videos", "Manage the Videos folder", "🎬", vidsBytes),
-        FolderUsageItem("Temporary files", "Cache & temporary data", "🗑️", cacheBytes)
-    )
-}
-
-private fun calculateFolderSize(dir: File?): Long {
-    if (dir == null || !dir.exists() || !dir.canRead()) return 0L
-    return try {
-        var total = 0L
-        val stack = ArrayDeque<File>()
-        stack.add(dir)
-        while (stack.isNotEmpty()) {
-            val current = stack.removeFirst()
-            val children = current.listFiles() ?: continue
-            for (child in children) {
-                if (child.isDirectory) {
-                    if (child.canRead()) stack.add(child)
-                } else {
-                    total += child.length()
+@Composable
+private fun StorageCategoryRow(
+    icon: String,
+    title: String,
+    subtitle: String,
+    valueText: String,
+    progress: Float
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.White)
+            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
+            .padding(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Text(text = icon, fontSize = 14.sp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = title,
+                        color = Color(0xFF111827),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = subtitle,
+                        color = Color(0xFF6B7280),
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
+            Text(
+                text = valueText,
+                color = Color(0xFF1F2937),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
-        total
-    } catch (_: Exception) {
-        0L
+        Spacer(modifier = Modifier.height(6.dp))
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            color = Color(0xFF2563EB),
+            trackColor = Color(0xFFE5E7EB),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+        )
     }
 }
 
-private fun formatReadableSize(bytes: Long): String {
-    val mb = bytes.toDouble() / (1024.0 * 1024.0)
-    if (mb >= 1024.0) {
-        return String.format(Locale.US, "%.2f GB", mb / 1024.0)
-    }
-    return String.format(Locale.US, "%.1f MB", mb)
-}
-
-private fun openAndroidSystemSettings(context: Context, tab: WinSettingsTab) {
-    val action = when (tab) {
-        WinSettingsTab.BLUETOOTH -> Settings.ACTION_BLUETOOTH_SETTINGS
-        WinSettingsTab.NETWORK -> Settings.ACTION_WIFI_SETTINGS
-        WinSettingsTab.PERSONALIZATION -> Settings.ACTION_DISPLAY_SETTINGS
-        WinSettingsTab.APPS -> Settings.ACTION_APPLICATION_SETTINGS
-        WinSettingsTab.TIME_LANGUAGE -> Settings.ACTION_DATE_SETTINGS
-        else -> Settings.ACTION_SETTINGS
-    }
-    try {
-        val intent = Intent(action).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    } catch (_: Exception) {
-        try {
-            context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
-        }
+private fun settingIconFor(category: String): String {
+    return when (category) {
+        "Home" -> "🏠"
+        "System" -> "💻"
+        "Bluetooth & devices" -> "🔵"
+        "Network & internet" -> "🌐"
+        "Personalization" -> "🎨"
+        "Apps" -> "📦"
+        "Accounts" -> "👤"
+        "Time & language" -> "🕒"
+        "Gaming" -> "🎮"
+        else -> "⚙️"
     }
 }
 
@@ -2147,7 +2071,7 @@ private fun FirstTimeLoginScreen(
                         errorMessage = null
                     },
                     label = { Text("Nama Pengguna", color = Color(0xFF94A3B8)) },
-                    placeholder = { Text("Contoh: Admin", color = Color(0xFF64748B)) },
+                    placeholder = { Text("Contoh: Arianto", color = Color(0xFF64748B)) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
