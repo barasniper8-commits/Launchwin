@@ -105,7 +105,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v3"
+private const val PREFS_NAME = "launchwin_win11_prefs_v4"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
 private const val KEY_WIDGET_VISIBLE = "widget_visible"
@@ -942,12 +942,12 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Jendela File Explorer ala Windows 11
+        // Jendela File Explorer Tema Terang ala Settings Windows 11
         if (isExplorerOpen) {
             Surface(
-                color = Color(0xFA181D28),
+                color = Color(0xFCF4F7FC),
                 shape = RoundedCornerShape(14.dp),
-                shadowElevation = 22.dp,
+                shadowElevation = 24.dp,
                 modifier = Modifier
                     .zIndex(35f)
                     .offset {
@@ -957,16 +957,17 @@ fun LaunchwinWin11App() {
                         )
                     }
                     .fillMaxWidth(0.96f)
-                    .fillMaxHeight(0.82f)
-                    .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(14.dp))
+                    .fillMaxHeight(0.84f)
+                    .border(1.dp, Color(0xFFD0D7DE), RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
+                    // Title Bar Terang
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF121620))
+                            .background(Color(0xFFEAF0F8))
                             .pointerInput(Unit) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
@@ -986,7 +987,7 @@ fun LaunchwinWin11App() {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = currentDir.name.ifBlank { "File Explorer" },
-                                color = Color.White,
+                                color = Color(0xFF111827),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -994,13 +995,13 @@ fun LaunchwinWin11App() {
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF262D3D))
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color(0xFFDCEAFE))
                                     .clickable {
                                         currentDir.parentFile?.let { parent ->
                                             if (parent.canRead()) {
@@ -1010,31 +1011,32 @@ fun LaunchwinWin11App() {
                                         }
                                     }
                             ) {
-                                Text(text = "↑", color = Color.White, fontSize = 12.sp)
+                                Text(text = "↑", color = Color(0xFF1E3A8A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF7F1D1D))
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color(0xFFFEE2E2))
                                     .clickable { isExplorerOpen = false }
                             ) {
-                                Text(text = "✕", color = Color.White, fontSize = 11.sp)
+                                Text(text = "✕", color = Color(0xFFB91C1C), fontSize = 11.sp)
                             }
                         }
                     }
 
+                    // Address / Breadcrumb Bar Terang
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF1B2130))
+                            .background(Color(0xFFF1F5F9))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "🏠 > ${currentDir.absolutePath}",
-                            color = Color(0xFFE2E8F0),
+                            color = Color(0xFF1F2937),
                             fontSize = 10.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1042,19 +1044,21 @@ fun LaunchwinWin11App() {
                         )
                     }
 
+                    // Action Bar Terang
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF161B26))
+                            .background(Color(0xFFEFF3F9))
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF252C3B))
+                                    .background(Color.White)
+                                    .border(1.dp, Color(0xFFD1D5DB), RoundedCornerShape(6.dp))
                                     .clickable {
                                         refreshTick++
                                         statusMessage = "Folder diperbarui."
@@ -1063,7 +1067,7 @@ fun LaunchwinWin11App() {
                             ) {
                                 Text(
                                     text = "↻ Refresh",
-                                    color = Color(0xFFE2E8F0),
+                                    color = Color(0xFF111827),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -1085,27 +1089,29 @@ fun LaunchwinWin11App() {
                         }
                         Text(
                             text = if (currentDir.canRead()) "Readable" else "Terbatas",
-                            color = if (currentDir.canRead()) Color(0xFF38BDF8) else Color(0xFFF87171),
-                            fontSize = 10.sp
+                            color = if (currentDir.canRead()) Color(0xFF1D4ED8) else Color(0xFFDC2626),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
 
-                    HorizontalDivider(color = Color(0x22FFFFFF))
+                    HorizontalDivider(color = Color(0xFFE2E8F0))
 
+                    // Sidebar Terang + Grid Konten Terang
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
-                                .width(106.dp)
+                                .width(114.dp)
                                 .fillMaxHeight()
-                                .background(Color(0xFF141923))
+                                .background(Color(0xFFEFF3F9))
                                 .padding(8.dp)
                         ) {
                             Text(
                                 text = "Pinned",
-                                color = Color(0xFF94A3B8),
+                                color = Color(0xFF4B5563),
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             )
                             ExplorerNavItem(label = "🏠 Home") {
                                 currentDir = resolveInitialExplorerDir(context)
@@ -1125,9 +1131,9 @@ fun LaunchwinWin11App() {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "Drives",
-                                color = Color(0xFF94A3B8),
+                                color = Color(0xFF4B5563),
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             )
                             ExplorerNavItem(label = "💾 Storage (C:)") {
                                 @Suppress("DEPRECATION")
@@ -1143,11 +1149,12 @@ fun LaunchwinWin11App() {
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
+                                    .background(Color(0xFFF9FAFB))
                                     .padding(14.dp)
                             ) {
                                 Text(
                                     text = "Folder kosong atau akses penyimpanan terbatas.",
-                                    color = Color(0xFF94A3B8),
+                                    color = Color(0xFF4B5563),
                                     fontSize = 11.sp,
                                     textAlign = TextAlign.Center
                                 )
@@ -1176,6 +1183,7 @@ fun LaunchwinWin11App() {
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
+                                    .background(Color(0xFFF9FAFB))
                             ) {
                                 items(explorerEntries, key = { it.absolutePath }) { entry ->
                                     val isSelected = selectedFileName == entry.name
@@ -1184,12 +1192,12 @@ fun LaunchwinWin11App() {
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(
-                                                if (isSelected) Color(0xFF2563EB).copy(alpha = 0.35f)
-                                                else Color(0xFF202634)
+                                                if (isSelected) Color(0xFFDBEAFE)
+                                                else Color.White
                                             )
                                             .border(
-                                                width = if (isSelected) 1.dp else 0.dp,
-                                                color = if (isSelected) Color(0xFF60A5FA) else Color.Transparent,
+                                                width = 1.dp,
+                                                color = if (isSelected) Color(0xFF2563EB) else Color(0xFFE5E7EB),
                                                 shape = RoundedCornerShape(8.dp)
                                             )
                                             .clickable {
@@ -1215,8 +1223,9 @@ fun LaunchwinWin11App() {
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
                                             text = entry.name,
-                                            color = Color.White,
+                                            color = Color(0xFF111827),
                                             fontSize = 10.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             textAlign = TextAlign.Center
@@ -1227,23 +1236,26 @@ fun LaunchwinWin11App() {
                         }
                     }
 
+                    // Status Bar Terang
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF121620))
+                            .background(Color(0xFFEAF0F8))
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "${explorerEntries.size} items",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 10.sp
+                            color = Color(0xFF374151),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
                         )
                         Text(
                             text = selectedFileName ?: storageInfo.formattedSummary,
-                            color = Color(0xFF93C5FD),
+                            color = Color(0xFF1D4ED8),
                             fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1912,14 +1924,16 @@ private fun ExplorerNavItem(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF202736))
+            .background(Color.White)
+            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
         Text(
             text = label,
-            color = Color(0xFFE2E8F0),
+            color = Color(0xFF1F2937),
             fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
