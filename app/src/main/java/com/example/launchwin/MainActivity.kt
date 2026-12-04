@@ -10,8 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
-import android.os.SystemClock
-import android.view.MotionEvent
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -26,6 +24,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -37,12 +36,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -61,12 +63,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -153,7 +152,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LaunchwinWin11App() {
     val context = LocalContext.current
-    val rootView = LocalView.current
     val allApps = remember { loadInstalledApps(context.packageManager, context.packageName) }
 
     var isLoggedIn by remember { mutableStateOf(isFirstLoginCompleted(context)) }
@@ -190,13 +188,11 @@ fun LaunchwinWin11App() {
     }
 
     var draggedPackage by remember { mutableStateOf<String?>(null) }
-    var isStartOpen by remember { mutableStateOf(false) }
+    var isStartOpen by remember { mutableStateOf(true) }
+    var showAllAppsInStart by remember { mutableStateOf(false) }
+    var showMoreRecommended by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
-
-    // State kursor layar
-    var isCursorVisible by remember { mutableStateOf(true) }
-    var cursorOffset by remember { mutableStateOf(Offset(320f, 520f)) }
 
     var currentTime by remember { mutableStateOf(formatNow("HH:mm")) }
     var currentDate by remember { mutableStateOf(formatNow("dd/MM/yyyy")) }
@@ -230,16 +226,27 @@ fun LaunchwinWin11App() {
         }
     }
 
+    val pinnedAppsForStart = remember(allApps, desktopPackages.toList(), searchQuery) {
+        val mapByPkg = allApps.associateBy { it.packageName }
+        val base = desktopPackages.mapNotNull { mapByPkg[it] }
+        val list = if (base.isNotEmpty()) base else allApps.take(6)
+        if (searchQuery.isBlank()) list else list.filter { it.label.contains(searchQuery.trim(), ignoreCase = true) }
+    }
+
+    val recommendedApps = remember(allApps) {
+        allApps.drop(2).take(if (showMoreRecommended) 8 else 4)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF091326),
-                        Color(0xFF102A54),
-                        Color(0xFF1D4ED8),
-                        Color(0xFF0E7490)
+                        Color(0xFF061021),
+                        Color(0xFF0C244A),
+                        Color(0xFF1A4FD8),
+                        Color(0xFF2563EB)
                     )
                 )
             )
@@ -252,15 +259,30 @@ fun LaunchwinWin11App() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x38050811))
+                    .background(Color(0x28050811))
             )
+        } else {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawCircle(
+                    color = Color(0x3338BDF8),
+                    radius = w * 0.52f,
+                    center = Offset(w * 0.65f, h * 0.44f)
+                )
+                drawCircle(
+                    color = Color(0x441D4ED8),
+                    radius = w * 0.42f,
+                    center = Offset(w * 0.56f, h * 0.50f)
+                )
+            }
         }
 
-        // Area Desktop (maksimal 8 ikon yang dapat digeser satu per satu)
+        // Area Desktop (maks. 8 ikon yang bisa digeser satu per satu)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 70.dp)
+                .padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 66.dp)
                 .clickable(enabled = isStartOpen) {
                     isStartOpen = false
                 }
@@ -269,26 +291,26 @@ fun LaunchwinWin11App() {
                 Text(
                     text = statusMessage.orEmpty(),
                     color = Color(0xFFFDE047),
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
+                        .align(Alignment.TopEnd)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x88090D16))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .background(Color(0xAA090D16))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                         .zIndex(20f)
                 )
             }
 
             desktopApps.forEachIndexed { index, app ->
-                val defaultX = (index % 4) * 215f
-                val defaultY = (index / 4) * 255f + 24f
+                val defaultX = (index % 4) * 195f
+                val defaultY = (index / 4) * 230f + 12f
                 val currentPos = iconOffsets[app.packageName] ?: Pair(defaultX, defaultY)
                 val isDraggingThis = draggedPackage == app.packageName
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(84.dp)
+                        .width(74.dp)
                         .zIndex(if (isDraggingThis) 15f else 1f)
                         .offset {
                             IntOffset(
@@ -296,8 +318,8 @@ fun LaunchwinWin11App() {
                                 y = currentPos.second.roundToInt()
                             )
                         }
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isDraggingThis) Color(0x661E3A8A) else Color(0x44090D16))
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isDraggingThis) Color(0x661E3A8A) else Color.Transparent)
                         .pointerInput(app.packageName) {
                             detectDragGestures(
                                 onDragStart = {
@@ -330,17 +352,17 @@ fun LaunchwinWin11App() {
                                 iconOffsets.remove(app.packageName)
                                 saveDesktopPackages(context, desktopPackages)
                                 savePositions(context, iconOffsets)
-                                statusMessage = "Dihapus dari desktop: ${app.label}"
+                                statusMessage = "Dilepas dari desktop: ${app.label}"
                             }
                         )
-                        .padding(vertical = 8.dp, horizontal = 4.dp)
+                        .padding(vertical = 6.dp, horizontal = 2.dp)
                 ) {
-                    AppIconImage(drawable = app.icon, sizeDp = 46)
-                    Spacer(modifier = Modifier.height(6.dp))
+                    AppIconImage(drawable = app.icon, sizeDp = 40)
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = app.label,
                         color = Color.White,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
@@ -352,15 +374,15 @@ fun LaunchwinWin11App() {
         // Start Menu Windows 11 Style
         if (isStartOpen) {
             Surface(
-                color = Color(0xF2141923),
-                shape = RoundedCornerShape(18.dp),
-                shadowElevation = 16.dp,
+                color = Color(0xF5191D26),
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 18.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(start = 12.dp, end = 12.dp, bottom = 68.dp)
+                    .padding(start = 10.dp, end = 10.dp, bottom = 62.dp)
                     .fillMaxWidth()
-                    .fillMaxHeight(0.72f)
-                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                    .fillMaxHeight(0.76f)
+                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(14.dp))
                     .zIndex(30f)
             ) {
                 Column(
@@ -368,195 +390,204 @@ fun LaunchwinWin11App() {
                         .fillMaxSize()
                         .padding(14.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            Text(
-                                text = "Start • $savedUserName",
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Desktop ${desktopPackages.size}/$MAX_DESKTOP_APPS",
-                                color = Color(0xFF93C5FD),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF374151))
-                                .clickable {
-                                    resetFirstLogin(context)
-                                    isStartOpen = false
-                                    isLoggedIn = false
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Logout",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF1E2636))
-                            .padding(10.dp)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Penyimpanan Perangkat",
-                                color = Color(0xFFE2E8F0),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = storageInfo.formattedSummary,
-                                color = Color(0xFF38BDF8),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { storageInfo.ratio },
-                            color = Color(0xFF38BDF8),
-                            trackColor = Color(0xFF334155),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = {
                             Text(
-                                text = "Ketik untuk mencari aplikasi...",
-                                color = Color(0xFF94A3B8),
+                                text = "Type here to search",
+                                color = Color(0xFF9CA3AF),
                                 fontSize = 13.sp
                             )
                         },
                         leadingIcon = {
                             Text(
                                 text = "🔍",
-                                fontSize = 15.sp,
-                                color = Color(0xFF94A3B8)
+                                fontSize = 14.sp,
+                                color = Color(0xFF9CA3AF)
                             )
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(20.dp),
                         colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color(0xFF242933),
+                            unfocusedContainerColor = Color(0xFF242933),
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF38BDF8),
-                            unfocusedBorderColor = Color(0xFF334155),
-                            cursorColor = Color(0xFF38BDF8)
+                            focusedBorderColor = Color(0xFF60A5FA),
+                            unfocusedBorderColor = Color(0xFF374151),
+                            cursorColor = Color(0xFF60A5FA)
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    Text(
-                        text = "Semua Aplikasi (${filteredApps.size}) • Seret ikon desktop bebas",
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(filteredApps, key = { it.packageName }) { app ->
-                            val isPinned = desktopPackages.contains(app.packageName)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                    if (!showAllAppsInStart && searchQuery.isBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            Text(
+                                text = "Pinned",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF1B2230))
-                                    .clickable {
-                                        launchApp(context, app.packageName)
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF272C37))
+                                    .clickable { showAllAppsInStart = true }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    AppIconImage(drawable = app.icon, sizeDp = 34)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = app.label,
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = "All apps >",
+                                    color = Color(0xFFE5E7EB),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                                Box(
-                                    contentAlignment = Alignment.Center,
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(4),
+                            contentPadding = PaddingValues(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(185.dp)
+                        ) {
+                            items(pinnedAppsForStart, key = { "pin_${it.packageName}" }) { app ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            if (isPinned) Color(0xFF0F766E) else Color(0xFF2563EB)
-                                        )
                                         .clickable {
-                                            if (isPinned) {
-                                                desktopPackages.remove(app.packageName)
-                                                iconOffsets.remove(app.packageName)
-                                                saveDesktopPackages(context, desktopPackages)
-                                                savePositions(context, iconOffsets)
-                                                statusMessage = "Dihapus dari desktop: ${app.label}"
-                                            } else if (desktopPackages.size >= MAX_DESKTOP_APPS) {
-                                                statusMessage = "Maksimal $MAX_DESKTOP_APPS ikon di desktop. Tahan lama ikon desktop untuk melepas."
-                                            } else {
-                                                val idx = desktopPackages.size
-                                                desktopPackages.add(app.packageName)
-                                                if (!iconOffsets.containsKey(app.packageName)) {
-                                                    iconOffsets[app.packageName] = Pair(
-                                                        (idx % 4) * 215f,
-                                                        (idx / 4) * 255f + 24f
-                                                    )
-                                                }
-                                                saveDesktopPackages(context, desktopPackages)
-                                                savePositions(context, iconOffsets)
-                                                statusMessage = "Ditambahkan ke desktop: ${app.label}"
-                                            }
+                                            launchApp(context, app.packageName)
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        .padding(4.dp)
+                                ) {
+                                    AppIconImage(drawable = app.icon, sizeDp = 36)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = app.label,
+                                        color = Color(0xFFF3F4F6),
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            Text(
+                                text = "Recommended • ${storageInfo.formattedSummary}",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF272C37))
+                                    .clickable { showMoreRecommended = !showMoreRecommended }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (showMoreRecommended) "Less" else "More >",
+                                    color = Color(0xFFE5E7EB),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            items(recommendedApps, key = { "rec_${it.packageName}" }) { app ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            launchApp(context, app.packageName)
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                                ) {
+                                    AppIconImage(drawable = app.icon, sizeDp = 28)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = app.label,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Recently added • Storage ${storageInfo.formattedSummary}",
+                                            color = Color(0xFF9CA3AF),
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "All Apps (${filteredApps.size}) • Desktop ${desktopPackages.size}/$MAX_DESKTOP_APPS",
+                                color = Color(0xFFE5E7EB),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (searchQuery.isBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF2563EB))
+                                        .clickable { showAllAppsInStart = false }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
                                     Text(
-                                        text = if (isPinned) "Di Desktop" else "+ Desktop",
+                                        text = "< Pinned",
                                         color = Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -564,143 +595,219 @@ fun LaunchwinWin11App() {
                                 }
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            items(filteredApps, key = { "all_${it.packageName}" }) { app ->
+                                val isPinned = desktopPackages.contains(app.packageName)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF212631))
+                                        .clickable {
+                                            launchApp(context, app.packageName)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        AppIconImage(drawable = app.icon, sizeDp = 30)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = app.label,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (isPinned) Color(0xFF0F766E) else Color(0xFF2563EB))
+                                            .clickable {
+                                                if (isPinned) {
+                                                    desktopPackages.remove(app.packageName)
+                                                    iconOffsets.remove(app.packageName)
+                                                    saveDesktopPackages(context, desktopPackages)
+                                                    savePositions(context, iconOffsets)
+                                                    statusMessage = "Dilepas dari desktop: ${app.label}"
+                                                } else if (desktopPackages.size >= MAX_DESKTOP_APPS) {
+                                                    statusMessage = "Maksimal $MAX_DESKTOP_APPS ikon di desktop."
+                                                } else {
+                                                    val idx = desktopPackages.size
+                                                    desktopPackages.add(app.packageName)
+                                                    if (!iconOffsets.containsKey(app.packageName)) {
+                                                        iconOffsets[app.packageName] = Pair(
+                                                            (idx % 4) * 195f,
+                                                            (idx / 4) * 230f + 12f
+                                                        )
+                                                    }
+                                                    saveDesktopPackages(context, desktopPackages)
+                                                    savePositions(context, iconOffsets)
+                                                    statusMessage = "Ditambahkan ke desktop: ${app.label}"
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isPinned) "Pinned" else "+ Desktop",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = Color(0x22FFFFFF))
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF2563EB))
+                            ) {
+                                Text(
+                                    text = savedUserName.firstOrNull()?.uppercaseChar()?.toString() ?: "U",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = savedUserName.ifBlank { "Launchwin User" },
+                                color = Color(0xFFE5E7EB),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF272C37))
+                                .clickable {
+                                    resetFirstLogin(context)
+                                    isStartOpen = false
+                                    isLoggedIn = false
+                                }
+                        ) {
+                            Text(
+                                text = "⏻",
+                                color = Color(0xFFF87171),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Kursor Panah Windows di atas layar
-        if (isCursorVisible) {
-            WindowsCursorPointer(
-                modifier = Modifier
-                    .zIndex(50f)
-                    .offset {
-                        IntOffset(
-                            x = cursorOffset.x.roundToInt(),
-                            y = cursorOffset.y.roundToInt()
-                        )
-                    }
-            )
-        }
-
-        // Taskbar Windows 11 Style + Kontrol Kursor
+        // Taskbar Windows 11 Style
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(56.dp)
-                .background(Color(0xE60B101B))
-                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                .padding(horizontal = 8.dp)
+                .height(52.dp)
+                .background(Color(0xEB10141D))
+                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                .padding(horizontal = 10.dp)
                 .zIndex(40f)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isStartOpen) Color(0xFF2563EB) else Color(0xFF172554))
-                    .clickable { isStartOpen = !isStartOpen }
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
-                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
-                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
-                    }
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "START",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            // Trackpad geser kursor + tombol Klik + toggle kursor
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width(86.dp)
-                        .height(36.dp)
+                        .size(36.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF1E293B))
-                        .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(8.dp))
-                        .pointerInput(Unit) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                isCursorVisible = true
-                                val maxX = (size.width * 4f).coerceAtLeast(300f)
-                                val maxY = (size.height * 18f).coerceAtLeast(600f)
-                                cursorOffset = Offset(
-                                    x = (cursorOffset.x + dragAmount.x * 1.4f).coerceIn(0f, maxX),
-                                    y = (cursorOffset.y + dragAmount.y * 1.4f).coerceIn(0f, maxY)
-                                )
-                            }
-                        }
+                        .background(if (isStartOpen) Color(0xFF2563EB) else Color(0xFF1D2432))
+                        .clickable { isStartOpen = !isStartOpen }
                 ) {
-                    Text(
-                        text = "🖱️ Geser",
-                        color = Color(0xFFBAE6FD),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
+                        }
+                    }
                 }
 
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .height(36.dp)
+                        .size(34.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF2563EB))
+                        .background(Color(0xFF1D2432))
                         .clickable {
-                            isCursorVisible = true
-                            dispatchVirtualTap(rootView, cursorOffset.x, cursorOffset.y)
+                            isStartOpen = true
+                            showAllAppsInStart = true
                         }
-                        .padding(horizontal = 10.dp)
                 ) {
-                    Text(
-                        text = "Klik",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(text = "🔍", fontSize = 13.sp)
                 }
 
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isCursorVisible) Color(0xFF0F766E) else Color(0xFF334155))
-                        .clickable { isCursorVisible = !isCursorVisible }
-                        .padding(horizontal = 8.dp)
-                ) {
-                    Text(
-                        text = if (isCursorVisible) "➤" else "✕",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                desktopApps.take(4).forEach { app ->
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { launchApp(context, app.packageName) }
+                    ) {
+                        AppIconImage(drawable = app.icon, sizeDp = 24)
+                    }
                 }
             }
 
-            // System Tray: Baterai, Jam & Tanggal
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .clickable { isStartOpen = !isStartOpen }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = "${batteryLevel}%",
@@ -708,53 +815,22 @@ fun LaunchwinWin11App() {
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = currentTime,
                         color = Color.White,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = currentDate,
                         color = Color(0xFFCBD5E1),
-                        fontSize = 9.sp
+                        fontSize = 10.sp
                     )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun WindowsCursorPointer(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.size(28.dp)) {
-        val path = Path().apply {
-            moveTo(2f, 2f)
-            lineTo(22f, 15f)
-            lineTo(13f, 16.5f)
-            lineTo(18f, 25.5f)
-            lineTo(13.5f, 27.5f)
-            lineTo(8.5f, 18.5f)
-            lineTo(2f, 23f)
-            close()
-        }
-        drawPath(path = path, color = Color.White)
-        drawPath(path = path, color = Color.Black, style = Stroke(width = 2.2f))
-    }
-}
-
-private fun dispatchVirtualTap(targetView: android.view.View, x: Float, y: Float) {
-    try {
-        val now = SystemClock.uptimeMillis()
-        val downEvent = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
-        val upEvent = MotionEvent.obtain(now, now + 45L, MotionEvent.ACTION_UP, x, y, 0)
-        targetView.dispatchTouchEvent(downEvent)
-        targetView.dispatchTouchEvent(upEvent)
-        downEvent.recycle()
-        upEvent.recycle()
-    } catch (_: Exception) {
     }
 }
 
