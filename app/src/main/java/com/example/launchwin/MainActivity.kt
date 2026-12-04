@@ -83,10 +83,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -120,7 +124,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v5"
+private const val PREFS_NAME = "launchwin_win11_prefs_v6"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
 private const val KEY_WIDGET_VISIBLE = "widget_visible"
@@ -280,7 +284,8 @@ fun LaunchwinWin11App() {
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     var currentTime by remember { mutableStateOf(formatNow("HH:mm")) }
-    var currentDate by remember { mutableStateOf(formatNow("EEEE, dd/MM/yyyy")) }
+    var currentDate by remember { mutableStateOf(formatNow("dd/MM/yyyy")) }
+    var currentFullDate by remember { mutableStateOf(formatNow("EEEE, dd/MM/yyyy")) }
     var batteryLevel by remember { mutableStateOf(readBatteryPercent(context)) }
     var storageInfo by remember { mutableStateOf(readStorageInfo()) }
 
@@ -343,7 +348,8 @@ fun LaunchwinWin11App() {
     LaunchedEffect(Unit) {
         while (true) {
             currentTime = formatNow("HH:mm")
-            currentDate = formatNow("EEEE, dd/MM/yyyy")
+            currentDate = formatNow("dd/MM/yyyy")
+            currentFullDate = formatNow("EEEE, dd/MM/yyyy")
             batteryLevel = readBatteryPercent(context)
             storageInfo = readStorageInfo()
             delay(15_000L)
@@ -508,7 +514,7 @@ fun LaunchwinWin11App() {
                         }
 
                         Text(
-                            text = currentDate,
+                            text = currentFullDate,
                             color = Color(0xFFE2E8F0),
                             fontSize = 11.sp,
                             maxLines = 1,
@@ -1733,96 +1739,189 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Glass Blur Transparan Windows 11 Style
-        GlassSurfaceBox(
-            shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-            glassColor = Color(0x4D10141D),
-            borderColor = Color(0x48FFFFFF),
-            blurRadius = 20.dp,
+        // Taskbar dengan Pojok Kanan Bawah Mirip 1000213956.jpg
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(48.dp)
+                .background(Color(0xF6F2ECE8))
+                .border(width = 0.5.dp, color = Color(0xFFD6CFC9))
                 .zIndex(40f)
+                .padding(horizontal = 8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            // Tombol Start di kiri
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 10.dp)
+                    .align(Alignment.CenterStart)
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (isStartOpen) Color(0xFFDCEAFE) else Color.Transparent)
+                    .clickable { isStartOpen = !isStartOpen }
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isStartOpen) Color(0x992563EB) else Color(0x441D2432))
-                            .clickable {
-                                isStartOpen = !isStartOpen
-                            }
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
-                                Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
-                                Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
-                            }
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF1D4ED8), RoundedCornerShape(1.dp)))
+                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF2563EB), RoundedCornerShape(1.dp)))
                     }
-
-                    desktopApps.take(3).forEach { app ->
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0x331E293B))
-                                .clickable { launchApp(context, app.packageName) }
-                        ) {
-                            AppIconImage(drawable = app.icon, sizeDp = 24)
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF2563EB), RoundedCornerShape(1.dp)))
+                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF1D4ED8), RoundedCornerShape(1.dp)))
                     }
                 }
+            }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x331E293B))
-                        .clickable {
-                            isSettingsOpen = !isSettingsOpen
-                            if (isSettingsOpen) isStartOpen = false
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+            // Tray Pojok Kanan Bawah (Chevron ^, Panah Biru, ENG, Monitor+RJ45, Speaker, Jam/Tanggal, Badge 1)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        isSettingsOpen = !isSettingsOpen
+                        if (isSettingsOpen) isStartOpen = false
+                    }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "⌃",
+                    color = Color(0xFF1F2937),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                // Panah Lokasi Outline Biru mirip gambar referensi
+                Canvas(modifier = Modifier.size(16.dp)) {
+                    val arrowPath = Path().apply {
+                        moveTo(size.width * 0.22f, size.height * 0.52f)
+                        lineTo(size.width * 0.84f, size.height * 0.18f)
+                        lineTo(size.width * 0.54f, size.height * 0.84f)
+                        lineTo(size.width * 0.44f, size.height * 0.58f)
+                        close()
+                    }
+                    drawPath(
+                        path = arrowPath,
+                        color = Color(0xFF2563EB),
+                        style = Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round)
+                    )
+                }
+
+                Text(
+                    text = "ENG",
+                    color = Color(0xFF111827),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.2.sp
+                )
+
+                // Ikon Monitor + Colokan Kabel Jaringan
+                Canvas(modifier = Modifier.size(width = 24.dp, height = 18.dp)) {
+                    val strokeW = 1.4.dp.toPx()
+                    val monW = size.width * 0.64f
+                    val monH = size.height * 0.66f
+                    val monTop = size.height * 0.10f
+
+                    drawRoundRect(
+                        color = Color(0xFF1F2937),
+                        topLeft = Offset(0f, monTop),
+                        size = Size(monW, monH),
+                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+                        style = Stroke(width = strokeW)
+                    )
+                    // Kaki monitor bawah
+                    drawLine(
+                        color = Color(0xFF1F2937),
+                        start = Offset(monW * 0.25f, monTop + monH + 2.dp.toPx()),
+                        end = Offset(monW * 0.75f, monTop + monH + 2.dp.toPx()),
+                        strokeWidth = strokeW,
+                        cap = StrokeCap.Round
+                    )
+                    // Konektor kabel kecil di kanan atas monitor
+                    val plugLeft = monW - 1.dp.toPx()
+                    val plugTop = monTop + 1.dp.toPx()
+                    drawRect(
+                        color = Color(0xFF1F2937),
+                        topLeft = Offset(plugLeft, plugTop),
+                        size = Size(size.width - plugLeft, monH * 0.68f),
+                        style = Stroke(width = strokeW)
+                    )
+                }
+
+                // Ikon Speaker + Gelombang Suara
+                Canvas(modifier = Modifier.size(width = 20.dp, height = 18.dp)) {
+                    val strokeW = 1.4.dp.toPx()
+                    val speakerPath = Path().apply {
+                        moveTo(2.dp.toPx(), size.height * 0.38f)
+                        lineTo(5.5.dp.toPx(), size.height * 0.38f)
+                        lineTo(10.5.dp.toPx(), size.height * 0.16f)
+                        lineTo(10.5.dp.toPx(), size.height * 0.84f)
+                        lineTo(5.5.dp.toPx(), size.height * 0.62f)
+                        lineTo(2.dp.toPx(), size.height * 0.62f)
+                        close()
+                    }
+                    drawPath(
+                        path = speakerPath,
+                        color = Color(0xFF1F2937),
+                        style = Stroke(width = strokeW, join = StrokeJoin.Round)
+                    )
+                    drawArc(
+                        color = Color(0xFF1F2937),
+                        startAngle = -50f,
+                        sweepAngle = 100f,
+                        useCenter = false,
+                        topLeft = Offset(9.5.dp.toPx(), size.height * 0.25f),
+                        size = Size(6.dp.toPx(), size.height * 0.50f),
+                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        color = Color(0xFF1F2937),
+                        startAngle = -55f,
+                        sweepAngle = 110f,
+                        useCenter = false,
+                        topLeft = Offset(11.5.dp.toPx(), size.height * 0.15f),
+                        size = Size(8.dp.toPx(), size.height * 0.70f),
+                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                    )
+                }
+
+                // Blok Jam & Tanggal Rata Kanan
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = "${batteryLevel}%",
-                        color = Color(0xFFE2E8F0),
+                        text = currentTime,
+                        color = Color(0xFF111827),
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Normal,
+                        lineHeight = 12.sp
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = currentTime,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = formatNow("dd/MM/yyyy"),
-                            color = Color(0xFFE2E8F0),
-                            fontSize = 10.sp
-                        )
-                    }
+                    Text(
+                        text = currentDate,
+                        color = Color(0xFF111827),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Normal,
+                        lineHeight = 12.sp
+                    )
+                }
+
+                // Badge Biru Bulat "1" di Paling Kanan
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1D63B8))
+                ) {
+                    Text(
+                        text = "1",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 10.sp
+                    )
                 }
             }
         }
