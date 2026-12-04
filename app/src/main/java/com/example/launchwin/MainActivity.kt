@@ -2,6 +2,7 @@ package com.example.launchwin
 
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -643,7 +644,8 @@ private fun readStorageInfo(): StorageInfo {
 
 private fun readBatteryPercent(context: Context): Int {
     return try {
-        val intent = context.registerReceiver(null, Intent(Intent.ACTION_BATTERY_CHANGED))
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val intent = context.registerReceiver(null, filter)
         val level = intent?.getIntExtra("level", -1) ?: -1
         val scale = intent?.getIntExtra("scale", -1) ?: -1
         if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else 0
