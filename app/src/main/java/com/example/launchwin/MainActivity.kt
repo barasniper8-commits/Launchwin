@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -51,11 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -192,24 +192,21 @@ fun LaunchwinWin11App() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF091326),
-                        Color(0xFF102A54),
-                        Color(0xFF1D4ED8),
-                        Color(0xFF0E7490)
-                    )
-                )
-            )
+            .background(Color(0xFF060911))
     ) {
-        // Aksen wallpaper Windows 11
+        // Wallpaper Desktop dari res/drawable/desktop_bg.webp
+        Image(
+            painter = painterResource(id = R.drawable.desktop_bg),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Lapisan gelap tipis agar ikon dan teks mudah dibaca
         Box(
             modifier = Modifier
-                .size(340.dp)
-                .align(Alignment.Center)
-                .clip(CircleShape)
-                .background(Color(0x2638BDF8))
+                .fillMaxSize()
+                .background(Color(0x38050811))
         )
 
         // Area Desktop (maksimal 8 ikon yang dapat digeser satu per satu)
@@ -253,7 +250,7 @@ fun LaunchwinWin11App() {
                             )
                         }
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isDraggingThis) Color(0x661E3A8A) else Color(0x330B1324))
+                        .background(if (isDraggingThis) Color(0x661E3A8A) else Color(0x44090D16))
                         .pointerInput(app.packageName) {
                             detectDragGestures(
                                 onDragStart = {
@@ -437,7 +434,6 @@ fun LaunchwinWin11App() {
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFF1B2230))
                                     .clickable {
-                                        // Start sengaja tidak ditutup saat aplikasi diklik
                                         launchApp(context, app.packageName)
                                     }
                                     .padding(horizontal = 10.dp, vertical = 7.dp)
