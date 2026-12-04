@@ -68,6 +68,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -80,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -360,7 +362,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Area Desktop (maks. 8 ikon yang bisa digeser satu per satu + Widget Desktop)
+        // Area Desktop (maks. 8 ikon yang bisa digeser satu per satu + Widget Glass Blur Transparan)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -384,10 +386,11 @@ fun LaunchwinWin11App() {
             }
 
             if (isWidgetVisible) {
-                Surface(
-                    color = Color(0xCC121826),
+                GlassSurfaceBox(
                     shape = RoundedCornerShape(16.dp),
-                    shadowElevation = 10.dp,
+                    glassColor = Color(0x4D111827),
+                    borderColor = Color(0x48FFFFFF),
+                    blurRadius = 18.dp,
                     modifier = Modifier
                         .width(230.dp)
                         .zIndex(12f)
@@ -397,7 +400,6 @@ fun LaunchwinWin11App() {
                                 y = widgetOffset.second.roundToInt()
                             )
                         }
-                        .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(16.dp))
                         .pointerInput(Unit) {
                             detectDragGestures(
                                 onDragEnd = {
@@ -442,7 +444,7 @@ fun LaunchwinWin11App() {
 
                         Text(
                             text = currentDate,
-                            color = Color(0xFFCBD5E1),
+                            color = Color(0xFFE2E8F0),
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -456,7 +458,7 @@ fun LaunchwinWin11App() {
                         ) {
                             Text(
                                 text = "Storage",
-                                color = Color(0xFFE2E8F0),
+                                color = Color(0xFFF1F5F9),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -473,7 +475,7 @@ fun LaunchwinWin11App() {
                         LinearProgressIndicator(
                             progress = { storageInfo.ratio },
                             color = Color(0xFF38BDF8),
-                            trackColor = Color(0xFF334155),
+                            trackColor = Color(0x55334155),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
@@ -1199,122 +1201,172 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Windows 11 Style
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        // Taskbar Glass Blur Transparan Windows 11 Style
+        GlassSurfaceBox(
+            shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+            glassColor = Color(0x5210141D),
+            borderColor = Color(0x45FFFFFF),
+            blurRadius = 20.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .height(52.dp)
-                .background(Color(0xEB10141D))
-                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-                .padding(horizontal = 10.dp)
                 .zIndex(40f)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isStartOpen) Color(0xFF2563EB) else Color(0xFF1D2432))
-                        .clickable { isStartOpen = !isStartOpen }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
-                        }
-                    }
-                }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isExplorerOpen) Color(0xFF2563EB) else Color(0xFF1D2432))
-                        .clickable { isExplorerOpen = !isExplorerOpen }
-                        .padding(horizontal = 8.dp)
-                ) {
-                    Text(
-                        text = "📁 Files",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isWidgetVisible) Color(0xFF0F766E) else Color(0xFF1D2432))
-                        .clickable {
-                            isWidgetVisible = !isWidgetVisible
-                            saveWidgetVisible(context, isWidgetVisible)
-                        }
-                        .padding(horizontal = 8.dp)
-                ) {
-                    Text(
-                        text = "Widget",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                desktopApps.take(2).forEach { app ->
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(36.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { launchApp(context, app.packageName) }
+                            .background(if (isStartOpen) Color(0x992563EB) else Color(0x441D2432))
+                            .clickable { isStartOpen = !isStartOpen }
                     ) {
-                        AppIconImage(drawable = app.icon, sizeDp = 24)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
+                                Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
+                                Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
+                            }
+                        }
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isExplorerOpen) Color(0x992563EB) else Color(0x441D2432))
+                            .clickable { isExplorerOpen = !isExplorerOpen }
+                            .padding(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            text = "📁 Files",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isWidgetVisible) Color(0x990F766E) else Color(0x441D2432))
+                            .clickable {
+                                isWidgetVisible = !isWidgetVisible
+                                saveWidgetVisible(context, isWidgetVisible)
+                            }
+                            .padding(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            text = "Widget",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    desktopApps.take(2).forEach { app ->
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0x331E293B))
+                                .clickable { launchApp(context, app.packageName) }
+                        ) {
+                            AppIconImage(drawable = app.icon, sizeDp = 24)
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x331E293B))
+                        .clickable { isStartOpen = !isStartOpen }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "${batteryLevel}%",
+                        color = Color(0xFFE2E8F0),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = currentTime,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = formatNow("dd/MM/yyyy"),
+                            color = Color(0xFFE2E8F0),
+                            fontSize = 10.sp
+                        )
                     }
                 }
             }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { isStartOpen = !isStartOpen }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "${batteryLevel}%",
-                    color = Color(0xFFE2E8F0),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = currentTime,
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = formatNow("dd/MM/yyyy"),
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 10.sp
-                    )
-                }
-            }
         }
+    }
+}
+
+@Composable
+private fun GlassSurfaceBox(
+    shape: RoundedCornerShape,
+    glassColor: Color,
+    borderColor: Color,
+    blurRadius: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val canUseRenderEffectBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    Box(
+        modifier = modifier.clip(shape)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .then(
+                    if (canUseRenderEffectBlur) {
+                        Modifier.blur(radius = blurRadius)
+                    } else {
+                        Modifier
+                    }
+                )
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            glassColor.copy(alpha = (glassColor.alpha * 1.15f).coerceAtMost(0.75f)),
+                            glassColor.copy(alpha = (glassColor.alpha * 0.85f).coerceAtLeast(0.25f))
+                        )
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .border(width = 1.dp, color = borderColor, shape = shape)
+        )
+        content()
     }
 }
 
