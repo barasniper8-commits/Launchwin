@@ -307,6 +307,7 @@ fun LaunchwinWin11App() {
     var isLockCreated by remember { mutableStateOf(isLockNumberCreated(context)) }
     var isUnlocked by remember { mutableStateOf(false) }
     var savedUserName by remember { mutableStateOf(loadSavedUserName(context)) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
 
     val systemWidgetPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -415,7 +416,6 @@ fun LaunchwinWin11App() {
     var compactStartList by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearchFocused by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
 
     var currentTime by remember { mutableStateOf(formatNow("HH:mm")) }
     var currentDate by remember { mutableStateOf(formatNow("dd/MM/yyyy")) }
