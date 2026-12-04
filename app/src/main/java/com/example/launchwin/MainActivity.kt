@@ -1,5 +1,6 @@
 package com.launchwin.app
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
@@ -29,9 +30,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -199,10 +197,10 @@ fun LaunchwinScreen() {
                             )
                         },
                         leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = "Cari",
-                                tint = Color(0xFF9AA4B2)
+                            Text(
+                                text = "🔍",
+                                fontSize = 16.sp,
+                                color = Color(0xFF9AA4B2)
                             )
                         },
                         singleLine = true,
@@ -315,15 +313,39 @@ fun LaunchwinScreen() {
 @Composable
 private fun AppIconImage(drawable: Drawable, sizeDp: Int) {
     val bitmap = remember(drawable) {
-        drawable.toBitmap(width = 128, height = 128).asImageBitmap()
+        try {
+            val w = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth.coerceAtMost(192) else 128
+            val h = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight.coerceAtMost(192) else 128
+            drawable.toBitmap(width = w, height = h).asImageBitmap()
+        } catch (_: Exception) {
+            null
+        }
     }
-    Image(
-        bitmap = bitmap,
-        contentDescription = null,
-        modifier = Modifier
-            .size(sizeDp.dp)
-            .clip(RoundedCornerShape(8.dp))
-    )
+
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(RoundedCornerShape(8.dp))
+        )
+    } else {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF2563EB))
+        ) {
+            Text(
+                text = "App",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
 }
 
 private fun loadInstalledApps(
@@ -360,7 +382,7 @@ private fun loadInstalledApps(
     }
 }
 
-private fun launchApp(context: android.content.Context, packageName: String) {
+private fun launchApp(context: Context, packageName: String) {
     try {
         val intent = context.packageManager.getLaunchIntentForPackage(packageName)
         if (intent != null) {
