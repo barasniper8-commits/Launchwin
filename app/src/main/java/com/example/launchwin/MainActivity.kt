@@ -1,18 +1,22 @@
 package com.example.launchwin
 
+import android.content.BatteryManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,13 +35,17 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,7 +56,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,17 +65,14 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val CyberBgDark = Color(0xFF060811)
-private val CyberSurface = Color(0xFF0C1021)
-private val CyberTaskbarBg = Color(0xFF090C18)
-private val NeonCyan = Color(0xFF00F5FF)
-private val NeonMagenta = Color(0xFFFF2A85)
-private val NeonGold = Color(0xFFFFD60A)
-private val TextSoft = Color(0xFFA5B4FC)
+private const val MAX_DESKTOP_APPS = 8
+private const val PREFS_NAME = "launchwin_win11_prefs"
+private const val KEY_DESKTOP_PKGS = "desktop_packages"
 
 data class InstalledAppItem(
     val label: String,
@@ -76,12 +80,28 @@ data class InstalledAppItem(
     val icon: Drawable
 )
 
+data class StorageInfo(
+    val usedBytes: Long,
+    val totalBytes: Long
+) {
+    val ratio: Float
+        get() = if (totalBytes > 0L) (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val formattedSummary: String
+        get() = "${formatGb(usedBytes)} / ${formatGb(totalBytes)} GB"
+
+    private fun formatGb(bytes: Long): String {
+        val gb = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+        return String.format(Locale.US, "%.1f", gb)
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         setContent {
-            CyberLaunchwinScreen()
+            LaunchwinWin11App()
         }
 
         window.decorView.post {
@@ -108,117 +128,180 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CyberLaunchwinScreen() {
+fun LaunchwinWin11App() {
     val context = LocalContext.current
-    val apps = remember { loadInstalledApps(context.packageManager, context.packageName) }
-    var isStartOpen by remember { mutableStateOf(true) }
-    var searchQuery by remember { mutableStateOf("") }
+    val allApps = remember { loadInstalledApps(context.packageManager, context.packageName) }
 
-    val filteredApps = remember(apps, searchQuery) {
-        if (searchQuery.isBlank()) {
-            apps
-        } else {
-            apps.filter { it.label.contains(searchQuery.trim(), ignoreCase = true) }
+    val desktopPackages = remember {
+        mutableStateListOf<String>().apply {
+            val saved = loadSavedDesktopPackages(context)
+            if (saved.isNotEmpty()) {
+                addAll(saved.take(MAX_DESKTOP_APPS))
+            } else {
+                addAll(allApps.take(4).map { it.packageName })
+                saveDesktopPackages(context, this)
+            }
         }
     }
 
-    val currentTime = remember {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-    }
-    val currentDate = remember {
-        SimpleDateFormat("dd/MM/yy", Locale.getDefault()).format(Date())
+    var isStartOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    var currentTime by remember { mutableStateOf(formatNow("HH:mm")) }
+    var currentDate by remember { mutableStateOf(formatNow("dd/MM/yyyy")) }
+    var batteryLevel by remember { mutableStateOf(readBatteryPercent(context)) }
+    var storageInfo by remember { mutableStateOf(readStorageInfo()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            currentTime = formatNow("HH:mm")
+            currentDate = formatNow("dd/MM/yyyy")
+            batteryLevel = readBatteryPercent(context)
+            storageInfo = readStorageInfo()
+            delay(15_000L)
+        }
     }
 
-    val wallpaperBrush = remember {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF070914),
-                Color(0xFF120B29),
-                Color(0xFF061624),
-                CyberBgDark
-            )
-        )
+    val desktopApps = remember(allApps, desktopPackages.toList()) {
+        val mapByPkg = allApps.associateBy { it.packageName }
+        desktopPackages.mapNotNull { mapByPkg[it] }.take(MAX_DESKTOP_APPS)
+    }
+
+    val filteredApps = remember(allApps, searchQuery) {
+        if (searchQuery.isBlank()) {
+            allApps
+        } else {
+            allApps.filter { it.label.contains(searchQuery.trim(), ignoreCase = true) }
+        }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(wallpaperBrush)
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF091326),
+                        Color(0xFF102A54),
+                        Color(0xFF1D4ED8),
+                        Color(0xFF0E7490)
+                    )
+                )
+            )
     ) {
-        // Garis aksen neon halus di latar belakang
+        // Aksen gelombang cahaya ala wallpaper Windows 11
         Box(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 36.dp, end = 16.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(NeonMagenta.copy(alpha = 0.12f))
-                .border(1.dp, NeonMagenta.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 8.dp, vertical = 3.dp)
-        ) {
-            Text(
-                text = "WIN11 // CYBER-OS",
-                color = NeonMagenta,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-        }
+                .size(340.dp)
+                .align(Alignment.Center)
+                .clip(CircleShape)
+                .background(Color(0x2638BDF8))
+        )
 
-        // Grid aplikasi di layar utama
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 74.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        // Area Desktop (maksimal 8 ikon aplikasi)
+        Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 74.dp)
                 .clickable(enabled = isStartOpen) {
                     isStartOpen = false
                 }
         ) {
-            items(apps, key = { it.packageName }) { app ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0x550B1220))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "Desktop (${desktopApps.size}/$MAX_DESKTOP_APPS)",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Storage: ${storageInfo.formattedSummary}",
+                    color = Color(0xFFBAE6FD),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            if (statusMessage != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = statusMessage.orEmpty(),
+                    color = Color(0xFFFDE047),
+                    fontSize = 11.sp,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.03f))
-                        .border(
-                            width = 1.dp,
-                            color = NeonCyan.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(10.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x88090D16))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                contentPadding = PaddingValues(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(desktopApps, key = { "desk_${it.packageName}" }) { app ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x330B1324))
+                            .combinedClickable(
+                                onClick = {
+                                    isStartOpen = false
+                                    launchApp(context, app.packageName)
+                                },
+                                onLongClick = {
+                                    desktopPackages.remove(app.packageName)
+                                    saveDesktopPackages(context, desktopPackages)
+                                    statusMessage = "Dihapus dari desktop: ${app.label}"
+                                }
+                            )
+                            .padding(vertical = 10.dp, horizontal = 6.dp)
+                    ) {
+                        AppIconImage(drawable = app.icon, sizeDp = 46)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = app.label,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
                         )
-                        .clickable {
-                            launchApp(context, app.packageName)
-                        }
-                        .padding(6.dp)
-                ) {
-                    CyberAppIcon(drawable = app.icon, sizeDp = 44)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = app.label,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
+                    }
                 }
             }
         }
 
-        // Panel Start Windows 11 Cyberpunk
+        // Start Menu Windows 11 Style
         if (isStartOpen) {
             Surface(
-                color = CyberSurface.copy(alpha = 0.97f),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.5.dp, NeonCyan.copy(alpha = 0.75f)),
+                color = Color(0xF2141923),
+                shape = RoundedCornerShape(18.dp),
                 shadowElevation = 16.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(start = 12.dp, end = 12.dp, bottom = 66.dp)
+                    .padding(start = 12.dp, end = 12.dp, bottom = 68.dp)
                     .fillMaxWidth()
-                    .fillMaxHeight(0.64f)
+                    .fillMaxHeight(0.72f)
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
             ) {
                 Column(
                     modifier = Modifier
@@ -231,22 +314,55 @@ fun CyberLaunchwinScreen() {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "START // LAUNCHWIN",
-                            color = NeonCyan,
+                            text = "Start • Windows 11 Mode",
+                            color = Color.White,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "SYS.ONLINE",
-                            color = NeonGold,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
+                            text = "Desktop ${desktopPackages.size}/$MAX_DESKTOP_APPS",
+                            color = Color(0xFF93C5FD),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Kartu Penyimpanan / Storage
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF1E2636))
+                            .padding(10.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Penyimpanan Perangkat",
+                                color = Color(0xFFE2E8F0),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = storageInfo.formattedSummary,
+                                color = Color(0xFF38BDF8),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { storageInfo.ratio },
+                            color = Color(0xFF38BDF8),
+                            trackColor = Color(0xFF334155),
                             modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(NeonGold.copy(alpha = 0.12f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
 
@@ -257,29 +373,26 @@ fun CyberLaunchwinScreen() {
                         onValueChange = { searchQuery = it },
                         placeholder = {
                             Text(
-                                text = "Cari aplikasi / program...",
-                                color = TextSoft.copy(alpha = 0.7f),
+                                text = "Ketik untuk mencari aplikasi...",
+                                color = Color(0xFF94A3B8),
                                 fontSize = 13.sp
                             )
                         },
                         leadingIcon = {
                             Text(
-                                text = "⌘",
-                                fontSize = 16.sp,
-                                color = NeonMagenta,
-                                fontWeight = FontWeight.Bold
+                                text = "🔍",
+                                fontSize = 15.sp,
+                                color = Color(0xFF94A3B8)
                             )
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
-                            focusedContainerColor = Color(0xFF111833),
-                            unfocusedContainerColor = Color(0xFF111833),
-                            focusedBorderColor = NeonCyan,
-                            unfocusedBorderColor = NeonCyan.copy(alpha = 0.35f),
-                            cursorColor = NeonMagenta
+                            focusedBorderColor = Color(0xFF38BDF8),
+                            unfocusedBorderColor = Color(0xFF334155),
+                            cursorColor = Color(0xFF38BDF8)
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -287,11 +400,10 @@ fun CyberLaunchwinScreen() {
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "ALL APPS [${filteredApps.size}]",
-                        color = NeonMagenta,
+                        text = "Semua Aplikasi (${filteredApps.size}) • Ketuk '+' untuk pin ke Desktop",
+                        color = Color(0xFFCBD5E1),
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        fontWeight = FontWeight.Medium
                     )
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -301,30 +413,66 @@ fun CyberLaunchwinScreen() {
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(filteredApps, key = { it.packageName }) { app ->
+                            val isPinned = desktopPackages.contains(app.packageName)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (searchQuery.isNotBlank()) NeonCyan.copy(alpha = 0.06f)
-                                        else Color.Transparent
-                                    )
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF1B2230))
                                     .clickable {
                                         isStartOpen = false
                                         launchApp(context, app.packageName)
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
                             ) {
-                                CyberAppIcon(drawable = app.icon, sizeDp = 32)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = app.label,
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    AppIconImage(drawable = app.icon, sizeDp = 34)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = app.label,
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            if (isPinned) Color(0xFF0F766E) else Color(0xFF2563EB)
+                                        )
+                                        .clickable {
+                                            if (isPinned) {
+                                                desktopPackages.remove(app.packageName)
+                                                saveDesktopPackages(context, desktopPackages)
+                                                statusMessage = "Dihapus dari desktop: ${app.label}"
+                                            } else if (desktopPackages.size >= MAX_DESKTOP_APPS) {
+                                                statusMessage = "Maksimal $MAX_DESKTOP_APPS ikon di desktop. Tahan lama ikon desktop untuk melepas."
+                                            } else {
+                                                desktopPackages.add(app.packageName)
+                                                saveDesktopPackages(context, desktopPackages)
+                                                statusMessage = "Ditambahkan ke desktop: ${app.label}"
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = if (isPinned) "Di Desktop" else "+ Desktop",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -332,50 +480,36 @@ fun CyberLaunchwinScreen() {
             }
         }
 
-        // Taskbar Cyberpunk di bagian bawah
+        // Taskbar Windows 11 Style di bagian bawah
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(54.dp)
-                .background(CyberTaskbarBg)
-                .border(
-                    width = 1.dp,
-                    color = NeonCyan.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-                )
+                .height(56.dp)
+                .background(Color(0xE60B101B))
+                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                 .padding(horizontal = 10.dp)
         ) {
+            // Tombol Start
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (isStartOpen) {
-                            Brush.horizontalGradient(listOf(NeonMagenta, Color(0xFF7C3AED)))
-                        } else {
-                            Brush.horizontalGradient(listOf(Color(0xFF0E2942), Color(0xFF1E1B4B)))
-                        }
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (isStartOpen) NeonGold else NeonCyan.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(8.dp)
-                    )
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isStartOpen) Color(0xFF2563EB) else Color(0xFF172554))
                     .clickable { isStartOpen = !isStartOpen }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                // Logo jendela 4 kotak bergaya Windows 11
+                // Logo kotak 4 ala Windows 11
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(modifier = Modifier.size(7.dp).background(NeonCyan, RoundedCornerShape(1.dp)))
-                        Box(modifier = Modifier.size(7.dp).background(NeonGold, RoundedCornerShape(1.dp)))
+                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
+                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(modifier = Modifier.size(7.dp).background(NeonMagenta, RoundedCornerShape(1.dp)))
-                        Box(modifier = Modifier.size(7.dp).background(Color.White, RoundedCornerShape(1.dp)))
+                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
+                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
                     }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -383,38 +517,45 @@ fun CyberLaunchwinScreen() {
                     text = "LAUNCHWIN",
                     color = Color.White,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = FontFamily.Monospace
+                    fontWeight = FontWeight.Bold
                 )
             }
 
-            Column(
-                horizontalAlignment = Alignment.End,
+            // System Tray: Baterai, Jam & Tanggal
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { isStartOpen = !isStartOpen }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = currentTime,
-                    color = NeonCyan,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                    text = "${batteryLevel}%",
+                    color = Color(0xFFE2E8F0),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    text = currentDate,
-                    color = NeonGold,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace
-                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = currentTime,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = currentDate,
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 10.sp
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CyberAppIcon(drawable: Drawable, sizeDp: Int) {
+private fun AppIconImage(drawable: Drawable, sizeDp: Int) {
     val bitmap = remember(drawable) {
         try {
             val w = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth.coerceAtMost(192) else 128
@@ -431,23 +572,21 @@ private fun CyberAppIcon(drawable: Drawable, sizeDp: Int) {
             contentDescription = null,
             modifier = Modifier
                 .size(sizeDp.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
         )
     } else {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(sizeDp.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(NeonMagenta.copy(alpha = 0.25f))
-                .border(1.dp, NeonCyan, RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF2563EB))
         ) {
             Text(
-                text = "EXE",
-                color = NeonCyan,
+                text = "App",
+                color = Color.White,
                 fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
+                fontWeight = FontWeight.Bold
             )
         }
     }
@@ -494,6 +633,55 @@ private fun launchApp(context: Context, packageName: String) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         }
+    } catch (_: Exception) {
+    }
+}
+
+private fun readStorageInfo(): StorageInfo {
+    return try {
+        val path = Environment.getDataDirectory()
+        val stat = StatFs(path.path)
+        val total = stat.totalBytes
+        val free = stat.availableBytes
+        val used = (total - free).coerceAtLeast(0L)
+        StorageInfo(usedBytes = used, totalBytes = total.coerceAtLeast(1L))
+    } catch (_: Exception) {
+        StorageInfo(usedBytes = 0L, totalBytes = 1L)
+    }
+}
+
+private fun readBatteryPercent(context: Context): Int {
+    return try {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (level in 0..100) level else 0
+    } catch (_: Exception) {
+        0
+    }
+}
+
+private fun formatNow(pattern: String): String {
+    return try {
+        SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
+    } catch (_: Exception) {
+        ""
+    }
+}
+
+private fun loadSavedDesktopPackages(context: Context): List<String> {
+    return try {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_DESKTOP_PKGS, "").orEmpty()
+        if (raw.isBlank()) emptyList() else raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun saveDesktopPackages(context: Context, packages: List<String>) {
+    try {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_DESKTOP_PKGS, packages.take(MAX_DESKTOP_APPS).joinToString(",")).apply()
     } catch (_: Exception) {
     }
 }
