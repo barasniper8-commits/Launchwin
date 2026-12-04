@@ -1,4 +1,4 @@
-package com.launchwin.app
+package com.example.launchwin
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
