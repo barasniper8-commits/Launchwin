@@ -51,13 +51,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,20 +86,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -124,7 +133,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v8"
+private const val PREFS_NAME = "launchwin_win11_prefs_v9"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
 private const val KEY_WIDGET_VISIBLE = "widget_visible"
@@ -215,6 +224,8 @@ class MainActivity : ComponentActivity() {
 fun LaunchwinWin11App() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val focusManager = LocalFocusManager.current
+    val searchFocusRequester = remember { FocusRequester() }
     val allApps = remember { loadInstalledApps(context.packageManager, context.packageName) }
 
     var showIntroLoading by remember { mutableStateOf(true) }
@@ -290,6 +301,7 @@ fun LaunchwinWin11App() {
     var isStartOpen by remember { mutableStateOf(false) }
     var compactStartList by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var isSearchFocused by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     var currentTime by remember { mutableStateOf(formatNow("HH:mm")) }
@@ -319,6 +331,7 @@ fun LaunchwinWin11App() {
         isStartOpen = false
         isSettingsOpen = false
         isExplorerOpen = true
+        focusManager.clearFocus()
         markAppAsOpened(
             InstalledAppItem(
                 label = "Files",
@@ -333,6 +346,7 @@ fun LaunchwinWin11App() {
         isStartOpen = false
         isExplorerOpen = false
         isSettingsOpen = true
+        focusManager.clearFocus()
         markAppAsOpened(
             InstalledAppItem(
                 label = "Settings",
@@ -344,6 +358,7 @@ fun LaunchwinWin11App() {
 
     val launchExternalApp: (InstalledAppItem) -> Unit = { app ->
         isStartOpen = false
+        focusManager.clearFocus()
         markAppAsOpened(app)
         launchApp(context, app.packageName)
     }
@@ -433,8 +448,7 @@ fun LaunchwinWin11App() {
     }
 
     val exploreTiles = remember(allApps) {
-        val base = if (allApps.size >= 9) allApps.drop(6).take(3) else allApps.take(3)
-        base
+        if (allApps.size >= 9) allApps.drop(6).take(3) else allApps.take(3)
     }
 
     val explorerEntries = remember(currentDir, isExplorerOpen, refreshTick) {
@@ -495,8 +509,9 @@ fun LaunchwinWin11App() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 54.dp)
-                .clickable(enabled = isStartOpen) {
+                .clickable(enabled = isStartOpen || isSearchFocused) {
                     isStartOpen = false
+                    focusManager.clearFocus()
                 }
         ) {
             if (statusMessage != null) {
@@ -1367,7 +1382,7 @@ fun LaunchwinWin11App() {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(bottom = 48.dp)
+                    .padding(bottom = 44.dp)
                     .fillMaxWidth(0.95f)
                     .fillMaxHeight(0.76f)
                     .background(Color(0xF51D2229))
@@ -1472,6 +1487,7 @@ fun LaunchwinWin11App() {
                                     isStartOpen = false
                                     isSettingsOpen = false
                                     isExplorerOpen = false
+                                    focusManager.clearFocus()
                                     isUnlocked = false
                                 }
                         ) {
@@ -1671,7 +1687,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Bawah Mirip Referensi + Kolom Pencarian + Aplikasi Terbuka di Samping Start + Tray Kanan Bawah
+        // Taskbar Bawah Mirip Referensi + Kolom Pencarian Aktif + Aplikasi Terbuka + Tray Kanan Bawah
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1713,48 +1729,87 @@ fun LaunchwinWin11App() {
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                // Kolom "Type here to search" putih
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                // Kolom "Type here to search" Aktif (Bisa Diklik & Diketik)
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { typed ->
+                        searchQuery = typed
+                        if (typed.isNotEmpty() && !isStartOpen) {
+                            isStartOpen = true
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = Color(0xFF111827),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Normal
+                    ),
+                    cursorBrush = SolidColor(Color(0xFF2563EB)),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            isStartOpen = true
+                            focusManager.clearFocus()
+                        }
+                    ),
+                    decorationBox = { innerTextField ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .width(136.dp)
+                                .height(32.dp)
+                                .background(Color.White)
+                                .border(
+                                    width = if (isSearchFocused) 1.2.dp else 0.5.dp,
+                                    color = if (isSearchFocused) Color(0xFF2563EB) else Color(0xFFD1D5DB)
+                                )
+                                .padding(horizontal = 6.dp)
+                        ) {
+                            Text(
+                                text = "🔍",
+                                fontSize = 11.sp,
+                                color = Color(0xFF374151)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Box(
+                                contentAlignment = Alignment.CenterStart,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Type here to search",
+                                        color = Color(0xFF4B5563),
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
+                            }
+                            if (searchQuery.isNotEmpty()) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "✕",
+                                    color = Color(0xFF6B7280),
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.clickable { searchQuery = "" }
+                                )
+                            }
+                        }
+                    },
                     modifier = Modifier
-                        .width(126.dp)
-                        .height(32.dp)
-                        .background(Color.White)
-                        .border(0.5.dp, Color(0xFFD1D5DB))
-                        .clickable { isStartOpen = true }
-                        .padding(horizontal = 7.dp)
-                ) {
-                    Text(
-                        text = "🔍",
-                        fontSize = 11.sp,
-                        color = Color(0xFF374151)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    if (searchQuery.isNotEmpty()) {
-                        Text(
-                            text = searchQuery,
-                            color = Color(0xFF111827),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "✕",
-                            color = Color(0xFF6B7280),
-                            fontSize = 10.sp,
-                            modifier = Modifier.clickable { searchQuery = "" }
-                        )
-                    } else {
-                        Text(
-                            text = "Type here to search",
-                            color = Color(0xFF4B5563),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                        .focusRequester(searchFocusRequester)
+                        .onFocusChanged { state ->
+                            isSearchFocused = state.isFocused
+                            if (state.isFocused) {
+                                isStartOpen = true
+                            }
+                        }
+                        .clickable {
+                            isStartOpen = true
+                            searchFocusRequester.requestFocus()
+                        }
+                )
 
                 // Aplikasi yang sedang dibuka (kosong jika belum ada yang dibuka)
                 if (openApps.isNotEmpty()) {
