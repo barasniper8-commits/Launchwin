@@ -1,6 +1,5 @@
 package com.example.launchwin
 
-import android.content.BatteryManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -192,7 +191,6 @@ fun LaunchwinWin11App() {
                 )
             )
     ) {
-        // Aksen gelombang cahaya ala wallpaper Windows 11
         Box(
             modifier = Modifier
                 .size(340.dp)
@@ -201,7 +199,6 @@ fun LaunchwinWin11App() {
                 .background(Color(0x2638BDF8))
         )
 
-        // Area Desktop (maksimal 8 ikon aplikasi)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -290,7 +287,6 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Start Menu Windows 11 Style
         if (isStartOpen) {
             Surface(
                 color = Color(0xF2141923),
@@ -329,7 +325,6 @@ fun LaunchwinWin11App() {
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Kartu Penyimpanan / Storage
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -480,7 +475,6 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Windows 11 Style di bagian bawah
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -492,7 +486,6 @@ fun LaunchwinWin11App() {
                 .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                 .padding(horizontal = 10.dp)
         ) {
-            // Tombol Start
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -501,7 +494,6 @@ fun LaunchwinWin11App() {
                     .clickable { isStartOpen = !isStartOpen }
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                // Logo kotak 4 ala Windows 11
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         Box(modifier = Modifier.size(7.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
@@ -521,7 +513,6 @@ fun LaunchwinWin11App() {
                 )
             }
 
-            // System Tray: Baterai, Jam & Tanggal
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -652,9 +643,10 @@ private fun readStorageInfo(): StorageInfo {
 
 private fun readBatteryPercent(context: Context): Int {
     return try {
-        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-        val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-        if (level in 0..100) level else 0
+        val intent = context.registerReceiver(null, Intent(Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra("level", -1) ?: -1
+        val scale = intent?.getIntExtra("scale", -1) ?: -1
+        if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else 0
     } catch (_: Exception) {
         0
     }
