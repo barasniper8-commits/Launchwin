@@ -4,11 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -54,7 +56,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,7 +63,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -208,12 +211,9 @@ fun LaunchwinWin11App() {
             )
     ) {
         if (wallpaperDrawable != null) {
-            AppIconImage(
+            AnimatedWallpaperView(
                 drawable = wallpaperDrawable,
-                sizeDp = 1,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                maxBitmapSize = 1080
+                modifier = Modifier.fillMaxSize()
             )
             Box(
                 modifier = Modifier
@@ -583,11 +583,38 @@ fun LaunchwinWin11App() {
     }
 }
 
+@Composable
+private fun AnimatedWallpaperView(
+    drawable: Drawable,
+    modifier: Modifier = Modifier
+) {
+    AndroidView(
+        factory = { ctx ->
+            ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageDrawable(drawable)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) {
+                    drawable.start()
+                }
+            }
+        },
+        update = { imageView ->
+            imageView.setImageDrawable(drawable)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) {
+                if (!drawable.isRunning) {
+                    drawable.start()
+                }
+            }
+        },
+        modifier = modifier
+    )
+}
+
 private fun loadWallpaperDrawable(context: Context, drawableName: String): Drawable? {
     return try {
         val resId = context.resources.getIdentifier(drawableName, "drawable", context.packageName)
         if (resId != 0) {
-            androidx.core.content.ContextCompat.getDrawable(context, resId)
+            ContextCompat.getDrawable(context, resId)
         } else {
             null
         }
@@ -597,24 +624,11 @@ private fun loadWallpaperDrawable(context: Context, drawableName: String): Drawa
 }
 
 @Composable
-private fun AppIconImage(
-    drawable: Drawable,
-    sizeDp: Int,
-    modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop,
-    maxBitmapSize: Int = 192
-) {
-    val bitmap = remember(drawable, maxBitmapSize) {
+private fun AppIconImage(drawable: Drawable, sizeDp: Int) {
+    val bitmap = remember(drawable) {
         try {
-            val rawW = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 128
-            val rawH = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 128
-            val scale = minOf(
-                maxBitmapSize.toFloat() / rawW.coerceAtLeast(1),
-                maxBitmapSize.toFloat() / rawH.coerceAtLeast(1),
-                1f
-            )
-            val w = (rawW * scale).roundToInt().coerceAtLeast(1)
-            val h = (rawH * scale).roundToInt().coerceAtLeast(1)
+            val w = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth.coerceAtMost(192) else 128
+            val h = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight.coerceAtMost(192) else 128
             drawable.toBitmap(width = w, height = h).asImageBitmap()
         } catch (_: Exception) {
             null
@@ -625,16 +639,11 @@ private fun AppIconImage(
         Image(
             bitmap = bitmap,
             contentDescription = null,
-            contentScale = contentScale,
-            modifier = if (modifier == Modifier) {
-                Modifier
-                    .size(sizeDp.dp)
-                    .clip(RoundedCornerShape(10.dp))
-            } else {
-                modifier
-            }
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(RoundedCornerShape(10.dp))
         )
-    } else if (modifier == Modifier) {
+    } else {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
