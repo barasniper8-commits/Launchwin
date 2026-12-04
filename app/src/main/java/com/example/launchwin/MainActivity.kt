@@ -1,15 +1,14 @@
 package com.example.launchwin
 
 import android.Manifest
-import android.app.ActivityManager
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +16,10 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
 import android.webkit.MimeTypeMap
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -128,6 +131,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import java.io.File
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -135,23 +139,25 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v10"
+private const val PREFS_NAME = "launchwin_win11_prefs_v11"
+private const val KEY_DESKTOP_CLEARED = "desktop_cleared"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
-private const val KEY_ACTIVE_WIDGETS = "active_widgets_list"
-private const val KEY_WIDGET_POSITIONS = "widget_positions_map"
-private const val KEY_WIDGET_NOTE = "widget_quick_note"
-private const val KEY_WIDGET_COUNTER = "widget_counter_val"
+private const val KEY_WIDGET_VISIBLE = "widget_visible"
+private const val KEY_WIDGET_POS = "widget_pos"
 private const val KEY_LOCK_CREATED = "lock_number_created"
 private const val KEY_LOCK_NUMBER_HASH = "lock_number_hash"
 private const val KEY_USER_NAME = "user_name"
 
 private const val INTERNAL_PKG_FILES = "internal://files"
 private const val INTERNAL_PKG_SETTINGS = "internal://settings"
+private const val INTERNAL_PKG_CHROME = "internal://chrome"
+private const val DESKTOP_CHROME_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+private const val DEFAULT_CHROME_HOME_URL = "https://www.google.com"
 
 private val SETTINGS_CATEGORIES = listOf(
     "Home",
-    "Widgets",
     "System",
     "Bluetooth & devices",
     "Network & internet",
@@ -160,33 +166,6 @@ private val SETTINGS_CATEGORIES = listOf(
     "Accounts",
     "Time & language",
     "Gaming"
-)
-
-data class WidgetCatalogItem(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val icon: String,
-    val defaultX: Float,
-    val defaultY: Float
-)
-
-private val AVAILABLE_15_WIDGETS = listOf(
-    WidgetCatalogItem("w_clock", "Digital Clock", "Jam real-time", "🕒", 12f, 12f),
-    WidgetCatalogItem("w_battery", "Battery Status", "Persentase & status baterai", "🔋", 248f, 12f),
-    WidgetCatalogItem("w_storage", "Storage Meter", "Pemakaian penyimpanan internal", "💾", 12f, 114f),
-    WidgetCatalogItem("w_date", "Calendar Date", "Hari & tanggal lengkap", "📅", 248f, 114f),
-    WidgetCatalogItem("w_ram", "Memory / RAM", "Penggunaan RAM perangkat", "🧠", 12f, 216f),
-    WidgetCatalogItem("w_network", "Network Info", "Status koneksi jaringan", "🌐", 248f, 216f),
-    WidgetCatalogItem("w_device", "Device Spec", "Model & versi Android", "📱", 12f, 318f),
-    WidgetCatalogItem("w_quick_files", "Quick Explorer", "Pintasan buka File Explorer", "📁", 248f, 318f),
-    WidgetCatalogItem("w_quick_settings", "Quick Settings", "Pintasan buka Settings", "⚙️", 12f, 420f),
-    WidgetCatalogItem("w_quick_start", "Quick Start", "Pintasan buka Start Menu", "🪟", 248f, 420f),
-    WidgetCatalogItem("w_notes", "Sticky Note", "Catatan singkat tersimpan", "📝", 12f, 522f),
-    WidgetCatalogItem("w_counter", "Quick Counter", "Penghitung angka (+ / -)", "🔢", 248f, 522f),
-    WidgetCatalogItem("w_pomodoro", "Focus Timer", "Timer fokus 25 menit", "⏱️", 12f, 624f),
-    WidgetCatalogItem("w_system_bar", "System Pulse", "Ringkasan jam, baterai & storage", "📊", 248f, 624f),
-    WidgetCatalogItem("w_session", "User Session", "Akun & status kunci aktif", "👤", 12f, 726f)
 )
 
 data class InstalledAppItem(
@@ -301,44 +280,25 @@ fun LaunchwinWin11App() {
         return
     }
 
-    val desktopPackages = remember {
-        mutableStateListOf<String>().apply {
-            val saved = loadSavedDesktopPackages(context)
-            if (saved.isNotEmpty()) {
-                addAll(saved.take(MAX_DESKTOP_APPS))
-            } else {
-                addAll(allApps.take(4).map { it.packageName })
-                saveDesktopPackages(context, this)
-            }
-        }
-    }
-
     val iconOffsets = remember {
         mutableStateMapOf<String, Pair<Float, Float>>().apply {
-            putAll(loadSavedPositions(context))
+            clearDesktopAppsState(context)
+            put(INTERNAL_PKG_CHROME, Pair(260f, 18f))
+            savePositions(context, this)
         }
     }
 
-    // Daftar widget aktif di desktop (bisa ditambah/dihapus satu per satu dari total 15 widget)
-    val activeWidgets = remember {
+    val desktopPackages = remember {
         mutableStateListOf<String>().apply {
-            addAll(loadActiveWidgets(context))
+            add(INTERNAL_PKG_CHROME)
+            saveDesktopPackages(context, this)
         }
     }
-
-    val widgetOffsets = remember {
-        mutableStateMapOf<String, Pair<Float, Float>>().apply {
-            putAll(loadWidgetPositions(context))
-        }
-    }
-
-    var draggedWidgetId by remember { mutableStateOf<String?>(null) }
-    var quickNoteText by remember { mutableStateOf(loadQuickNote(context)) }
-    var counterValue by remember { mutableIntStateOf(loadCounterValue(context)) }
-    var focusSecondsLeft by remember { mutableIntStateOf(25 * 60) }
-    var focusRunning by remember { mutableStateOf(false) }
 
     val openApps = remember { mutableStateListOf<InstalledAppItem>() }
+
+    var isWidgetVisible by remember { mutableStateOf(loadWidgetVisible(context)) }
+    var widgetOffset by remember { mutableStateOf(loadWidgetPosition(context)) }
 
     var isExplorerOpen by remember { mutableStateOf(false) }
     var explorerOffset by remember { mutableStateOf(Pair(8f, 24f)) }
@@ -348,8 +308,16 @@ fun LaunchwinWin11App() {
 
     var isSettingsOpen by remember { mutableStateOf(false) }
     var settingsOffset by remember { mutableStateOf(Pair(8f, 22f)) }
-    var selectedSettingCategory by remember { mutableStateOf("Widgets") }
+    var selectedSettingCategory by remember { mutableStateOf("System") }
     var settingSearchQuery by remember { mutableStateOf("") }
+
+    var isChromeOpen by remember { mutableStateOf(false) }
+    var chromeOffset by remember { mutableStateOf(Pair(6f, 18f)) }
+    var chromeUrlInput by remember { mutableStateOf(DEFAULT_CHROME_HOME_URL) }
+    var chromeActiveUrl by remember { mutableStateOf(DEFAULT_CHROME_HOME_URL) }
+    var chromePageTitle by remember { mutableStateOf("Chrome Desktop") }
+    var chromeProgress by remember { mutableIntStateOf(0) }
+    var chromeReloadTick by remember { mutableIntStateOf(0) }
 
     var draggedPackage by remember { mutableStateOf<String?>(null) }
     var isStartOpen by remember { mutableStateOf(false) }
@@ -363,31 +331,6 @@ fun LaunchwinWin11App() {
     var currentFullDate by remember { mutableStateOf(formatNow("EEEE, dd/MM/yyyy")) }
     var batteryLevel by remember { mutableStateOf(readBatteryPercent(context)) }
     var storageInfo by remember { mutableStateOf(readStorageInfo()) }
-    var ramInfo by remember { mutableStateOf(readRamSummary(context)) }
-    var networkLabel by remember { mutableStateOf(readNetworkStatus(context)) }
-
-    val addSingleWidget: (WidgetCatalogItem) -> Unit = { item ->
-        if (!activeWidgets.contains(item.id)) {
-            activeWidgets.add(item.id)
-            if (!widgetOffsets.containsKey(item.id)) {
-                val idx = activeWidgets.size - 1
-                val autoX = (idx % 2) * 236f + 12f
-                val autoY = (idx / 2) * 102f + 12f
-                widgetOffsets[item.id] = Pair(autoX, autoY)
-                saveWidgetPositions(context, widgetOffsets)
-            }
-            saveActiveWidgets(context, activeWidgets)
-            statusMessage = "Ditambahkan: ${item.title}"
-        }
-    }
-
-    val removeSingleWidget: (String) -> Unit = { widgetId ->
-        if (activeWidgets.remove(widgetId)) {
-            saveActiveWidgets(context, activeWidgets)
-            val title = AVAILABLE_15_WIDGETS.firstOrNull { it.id == widgetId }?.title ?: widgetId
-            statusMessage = "Dihapus: $title"
-        }
-    }
 
     val markAppAsOpened: (InstalledAppItem) -> Unit = { item ->
         val existingIndex = openApps.indexOfFirst { it.packageName == item.packageName }
@@ -401,6 +344,28 @@ fun LaunchwinWin11App() {
         openApps.removeAll { it.packageName == pkg }
         if (pkg == INTERNAL_PKG_FILES) isExplorerOpen = false
         if (pkg == INTERNAL_PKG_SETTINGS) isSettingsOpen = false
+        if (pkg == INTERNAL_PKG_CHROME) isChromeOpen = false
+    }
+
+    val openChromeDesktopWindow: (String?) -> Unit = { targetUrl ->
+        if (!targetUrl.isNullOrBlank()) {
+            val normalized = normalizeBrowserUrl(targetUrl)
+            chromeUrlInput = normalized
+            chromeActiveUrl = normalized
+            chromeReloadTick++
+        }
+        isStartOpen = false
+        isSettingsOpen = false
+        isExplorerOpen = false
+        isChromeOpen = true
+        focusManager.clearFocus()
+        markAppAsOpened(
+            InstalledAppItem(
+                label = "Chrome Desktop",
+                packageName = INTERNAL_PKG_CHROME,
+                icon = null
+            )
+        )
     }
 
     val openFilesWindow: (File?) -> Unit = { targetDir ->
@@ -409,6 +374,7 @@ fun LaunchwinWin11App() {
         }
         isStartOpen = false
         isSettingsOpen = false
+        isChromeOpen = false
         isExplorerOpen = true
         focusManager.clearFocus()
         markAppAsOpened(
@@ -424,6 +390,7 @@ fun LaunchwinWin11App() {
         selectedSettingCategory = category
         isStartOpen = false
         isExplorerOpen = false
+        isChromeOpen = false
         isSettingsOpen = true
         focusManager.clearFocus()
         markAppAsOpened(
@@ -486,8 +453,6 @@ fun LaunchwinWin11App() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 refreshTick++
-                ramInfo = readRamSummary(context)
-                networkLabel = readNetworkStatus(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -503,28 +468,23 @@ fun LaunchwinWin11App() {
             currentFullDate = formatNow("EEEE, dd/MM/yyyy")
             batteryLevel = readBatteryPercent(context)
             storageInfo = readStorageInfo()
-            ramInfo = readRamSummary(context)
-            networkLabel = readNetworkStatus(context)
             delay(15_000L)
-        }
-    }
-
-    LaunchedEffect(focusRunning) {
-        while (focusRunning) {
-            delay(1_000L)
-            if (focusSecondsLeft > 0) {
-                focusSecondsLeft--
-            } else {
-                focusRunning = false
-                focusSecondsLeft = 25 * 60
-                statusMessage = "Focus Timer selesai!"
-            }
         }
     }
 
     val desktopApps = remember(allApps, desktopPackages.toList()) {
         val mapByPkg = allApps.associateBy { it.packageName }
-        desktopPackages.mapNotNull { mapByPkg[it] }.take(MAX_DESKTOP_APPS)
+        desktopPackages.mapNotNull { pkg ->
+            if (pkg == INTERNAL_PKG_CHROME) {
+                InstalledAppItem(
+                    label = "Chrome Desktop",
+                    packageName = INTERNAL_PKG_CHROME,
+                    icon = null
+                )
+            } else {
+                mapByPkg[pkg]
+            }
+        }.take(MAX_DESKTOP_APPS)
     }
 
     val startListRows = remember(allApps, searchQuery, compactStartList) {
@@ -554,8 +514,6 @@ fun LaunchwinWin11App() {
             SETTINGS_CATEGORIES.filter { it.contains(settingSearchQuery.trim(), ignoreCase = true) }
         }
     }
-
-    val catalogById = remember { AVAILABLE_15_WIDGETS.associateBy { it.id } }
 
     Box(
         modifier = Modifier
@@ -598,7 +556,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Area Desktop: 15 Widget yang bisa ditambahkan satu per satu + Maks. 8 Ikon Aplikasi
+        // Area Desktop (Chrome Desktop di layar + Widget Glass Blur Transparan)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -618,359 +576,119 @@ fun LaunchwinWin11App() {
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xBB090D16))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
-                        .zIndex(25f)
+                        .zIndex(20f)
                 )
             }
 
-            // Render widget aktif satu per satu (bisa digeser & ditutup satu per satu)
-            activeWidgets.forEach { widgetId ->
-                val meta = catalogById[widgetId] ?: return@forEach
-                val currentPos = widgetOffsets[widgetId] ?: Pair(meta.defaultX, meta.defaultY)
-                val isDraggingWidget = draggedWidgetId == widgetId
-
+            if (isWidgetVisible) {
                 Box(
                     modifier = Modifier
-                        .width(220.dp)
-                        .zIndex(if (isDraggingWidget) 18f else 10f)
+                        .width(225.dp)
+                        .zIndex(12f)
                         .offset {
                             IntOffset(
-                                x = currentPos.first.roundToInt(),
-                                y = currentPos.second.roundToInt()
+                                x = widgetOffset.first.roundToInt(),
+                                y = widgetOffset.second.roundToInt()
                             )
                         }
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x73111827))
-                        .border(
-                            width = 1.dp,
-                            color = if (isDraggingWidget) Color(0xFF38BDF8) else Color(0x55FFFFFF),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .pointerInput(widgetId) {
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0x66111827))
+                        .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(16.dp))
+                        .pointerInput(Unit) {
                             detectDragGestures(
-                                onDragStart = { draggedWidgetId = widgetId },
                                 onDragEnd = {
-                                    draggedWidgetId = null
-                                    saveWidgetPositions(context, widgetOffsets)
+                                    saveWidgetPosition(context, widgetOffset)
                                 },
                                 onDragCancel = {
-                                    draggedWidgetId = null
-                                    saveWidgetPositions(context, widgetOffsets)
+                                    saveWidgetPosition(context, widgetOffset)
                                 },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
-                                    val latest = widgetOffsets[widgetId] ?: currentPos
-                                    widgetOffsets[widgetId] = Pair(
-                                        latest.first + dragAmount.x,
-                                        latest.second + dragAmount.y
+                                    widgetOffset = Pair(
+                                        widgetOffset.first + dragAmount.x,
+                                        widgetOffset.second + dragAmount.y
                                     )
                                 }
                             )
                         }
-                        .padding(10.dp)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "${meta.icon} ${meta.title}",
-                                color = Color(0xFFBAE6FD),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                text = currentTime,
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "✕",
-                                color = Color(0xFFFCA5A5),
+                                text = "🔋 ${batteryLevel}%",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Text(
+                            text = currentFullDate,
+                            color = Color(0xFFE2E8F0),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Storage",
+                                color = Color(0xFFF1F5F9),
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .clickable { removeSingleWidget(widgetId) }
-                                    .padding(horizontal = 4.dp)
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = storageInfo.formattedSummary,
+                                color = Color(0xFF93C5FD),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
 
                         Spacer(modifier = Modifier.height(5.dp))
 
-                        when (widgetId) {
-                            "w_clock" -> {
-                                Text(
-                                    text = currentTime,
-                                    color = Color.White,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            "w_battery" -> {
-                                Text(
-                                    text = "$batteryLevel%",
-                                    color = Color(0xFF38BDF8),
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (batteryLevel > 20) "Baterai Normal" else "Baterai Rendah",
-                                    color = Color(0xFFE2E8F0),
-                                    fontSize = 10.sp
-                                )
-                            }
-
-                            "w_storage" -> {
-                                Text(
-                                    text = storageInfo.formattedSummary,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                LinearProgressIndicator(
-                                    progress = { storageInfo.ratio },
-                                    color = Color(0xFF38BDF8),
-                                    trackColor = Color(0x55334155),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(5.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                )
-                            }
-
-                            "w_date" -> {
-                                Text(
-                                    text = currentFullDate,
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            "w_ram" -> {
-                                Text(
-                                    text = ramInfo,
-                                    color = Color(0xFF93C5FD),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            "w_network" -> {
-                                Text(
-                                    text = networkLabel,
-                                    color = Color(0xFF6EE7B7),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            "w_device" -> {
-                                Text(
-                                    text = "${Build.MANUFACTURER} ${Build.MODEL}",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Android ${Build.VERSION.RELEASE}",
-                                    color = Color(0xFFCBD5E1),
-                                    fontSize = 10.sp
-                                )
-                            }
-
-                            "w_quick_files" -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF2563EB))
-                                        .clickable { openFilesWindow(null) }
-                                        .padding(vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("Buka File Explorer", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-
-                            "w_quick_settings" -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF0284C7))
-                                        .clickable { openSettingsWindow("Widgets") }
-                                        .padding(vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("Buka Settings", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-
-                            "w_quick_start" -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF1D4ED8))
-                                        .clickable { isStartOpen = !isStartOpen }
-                                        .padding(vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("Toggle Start Menu", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-
-                            "w_notes" -> {
-                                BasicTextField(
-                                    value = quickNoteText,
-                                    onValueChange = {
-                                        quickNoteText = it
-                                        saveQuickNote(context, it)
-                                    },
-                                    maxLines = 2,
-                                    textStyle = TextStyle(color = Color.White, fontSize = 10.sp),
-                                    cursorBrush = SolidColor(Color(0xFF38BDF8)),
-                                    decorationBox = { inner ->
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(Color(0x55000000))
-                                                .padding(6.dp)
-                                        ) {
-                                            if (quickNoteText.isEmpty()) {
-                                                Text("Tulis catatan...", color = Color(0xFF9CA3AF), fontSize = 10.sp)
-                                            }
-                                            inner()
-                                        }
-                                    }
-                                )
-                            }
-
-                            "w_counter" -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = " - ",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(Color(0x55EF4444))
-                                            .clickable {
-                                                counterValue--
-                                                saveCounterValue(context, counterValue)
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                    Text(
-                                        text = "$counterValue",
-                                        color = Color.White,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = " + ",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(Color(0x5522C55E))
-                                            .clickable {
-                                                counterValue++
-                                                saveCounterValue(context, counterValue)
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            "w_pomodoro" -> {
-                                val mm = focusSecondsLeft / 60
-                                val ss = focusSecondsLeft % 60
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = String.format(Locale.US, "%02d:%02d", mm, ss),
-                                        color = Color.White,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = if (focusRunning) "Pause" else "Start",
-                                        color = Color.White,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(Color(0xFF2563EB))
-                                            .clickable { focusRunning = !focusRunning }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-
-                            "w_system_bar" -> {
-                                Text(
-                                    text = "$currentTime • 🔋$batteryLevel% • ${storageInfo.formattedSummary}",
-                                    color = Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            "w_session" -> {
-                                Text(
-                                    text = "User: ${savedUserName.ifBlank { "Arianto" }}",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Status: Unlocked",
-                                    color = Color(0xFF86EFAC),
-                                    fontSize = 10.sp
-                                )
-                            }
-                        }
+                        LinearProgressIndicator(
+                            progress = { storageInfo.ratio },
+                            color = Color(0xFF38BDF8),
+                            trackColor = Color(0x55334155),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
                     }
                 }
             }
 
-            // Ikon aplikasi di desktop (maks. 8)
             desktopApps.forEachIndexed { index, app ->
-                val defaultX = (index % 4) * 205f
-                val defaultY = (index / 4) * 245f + 335f
+                val defaultX = if (app.packageName == INTERNAL_PKG_CHROME) 260f else (index % 4) * 205f
+                val defaultY = if (app.packageName == INTERNAL_PKG_CHROME) 18f else (index / 4) * 245f + 335f
                 val currentPos = iconOffsets[app.packageName] ?: Pair(defaultX, defaultY)
                 val isDraggingThis = draggedPackage == app.packageName
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(74.dp)
+                        .width(78.dp)
                         .zIndex(if (isDraggingThis) 15f else 1f)
                         .offset {
                             IntOffset(
@@ -1005,7 +723,11 @@ fun LaunchwinWin11App() {
                         }
                         .combinedClickable(
                             onClick = {
-                                launchExternalApp(app)
+                                if (app.packageName == INTERNAL_PKG_CHROME) {
+                                    openChromeDesktopWindow(null)
+                                } else {
+                                    launchExternalApp(app)
+                                }
                             },
                             onLongClick = {
                                 desktopPackages.remove(app.packageName)
@@ -1017,7 +739,11 @@ fun LaunchwinWin11App() {
                         )
                         .padding(vertical = 6.dp, horizontal = 2.dp)
                 ) {
-                    AppIconImage(drawable = app.icon, sizeDp = 40)
+                    if (app.packageName == INTERNAL_PKG_CHROME) {
+                        ChromeDesktopBadge(sizeDp = 40)
+                    } else {
+                        AppIconImage(drawable = app.icon, sizeDp = 40)
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = app.label,
@@ -1031,7 +757,39 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Jendela Settings Windows 11 Style + Manajemen 15 Widget Satu per Satu
+        // Jendela Chrome Desktop Internal (Bukan Aplikasi Chrome APK)
+        if (isChromeOpen) {
+            ChromeDesktopWindow(
+                title = chromePageTitle,
+                urlInput = chromeUrlInput,
+                activeUrl = chromeActiveUrl,
+                progress = chromeProgress,
+                reloadTick = chromeReloadTick,
+                offset = chromeOffset,
+                onOffsetChange = { chromeOffset = it },
+                onUrlInputChange = { chromeUrlInput = it },
+                onNavigate = { rawQuery ->
+                    val normalized = normalizeBrowserUrl(rawQuery)
+                    chromeUrlInput = normalized
+                    chromeActiveUrl = normalized
+                    chromeReloadTick++
+                },
+                onPageLoaded = { title, currentLoadedUrl ->
+                    if (!title.isNullOrBlank()) chromePageTitle = title
+                    if (!currentLoadedUrl.isNullOrBlank()) {
+                        chromeActiveUrl = currentLoadedUrl
+                        chromeUrlInput = currentLoadedUrl
+                    }
+                },
+                onProgressChange = { chromeProgress = it },
+                onClose = {
+                    isChromeOpen = false
+                    removeAppFromOpened(INTERNAL_PKG_CHROME)
+                }
+            )
+        }
+
+        // Jendela Settings Windows 11 Style
         if (isSettingsOpen) {
             val initials = savedUserName
                 .trim()
@@ -1238,7 +996,7 @@ fun LaunchwinWin11App() {
                                 .padding(10.dp)
                         ) {
                             Text(
-                                text = "... > $selectedSettingCategory (${activeWidgets.size}/15 Widgets)",
+                                text = "... > $selectedSettingCategory (${storageInfo.totalGbFormatted} GB)",
                                 color = Color(0xFF111827),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1248,92 +1006,63 @@ fun LaunchwinWin11App() {
 
                             Spacer(modifier = Modifier.height(8.dp))
 
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Widget Desktop",
+                                        color = Color(0xFF111827),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Jam, baterai & storage",
+                                        color = Color(0xFF6B7280),
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Switch(
+                                    checked = isWidgetVisible,
+                                    onCheckedChange = { checked ->
+                                        isWidgetVisible = checked
+                                        saveWidgetVisible(context, checked)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = Color(0xFF2563EB),
+                                        uncheckedThumbColor = Color.White,
+                                        uncheckedTrackColor = Color(0xFF9CA3AF)
+                                    )
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
                             LazyColumn(
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
                             ) {
-                                items(AVAILABLE_15_WIDGETS, key = { it.id }) { wItem ->
-                                    val isAdded = activeWidgets.contains(wItem.id)
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.White)
-                                            .border(
-                                                width = 1.dp,
-                                                color = if (isAdded) Color(0xFF93C5FD) else Color(0xFFE5E7EB),
-                                                shape = RoundedCornerShape(8.dp)
-                                            )
-                                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "${wItem.icon} ${wItem.title}",
-                                                color = Color(0xFF111827),
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = wItem.subtitle,
-                                                color = Color(0xFF6B7280),
-                                                fontSize = 9.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-
-                                        Spacer(modifier = Modifier.width(6.dp))
-
-                                        if (!isAdded) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(Color(0xFF2563EB))
-                                                    .clickable { addSingleWidget(wItem) }
-                                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "+ Tambah",
-                                                    color = Color.White,
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        } else {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = "Hapus",
-                                                    color = Color(0xFFDC2626),
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(5.dp))
-                                                        .background(Color(0xFFFEE2E2))
-                                                        .clickable { removeSingleWidget(wItem.id) }
-                                                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Switch(
-                                                    checked = true,
-                                                    onCheckedChange = { checked ->
-                                                        if (!checked) removeSingleWidget(wItem.id)
-                                                    },
-                                                    colors = SwitchDefaults.colors(
-                                                        checkedThumbColor = Color.White,
-                                                        checkedTrackColor = Color(0xFF2563EB)
-                                                    )
-                                                )
-                                            }
-                                        }
-                                    }
+                                item {
+                                    StorageCategoryRow(
+                                        icon = "💻",
+                                        title = "System & reserved",
+                                        subtitle = "System files help run properly",
+                                        valueText = "${storageInfo.formatGb((storageInfo.totalBytes * 0.14f).toLong())} GB",
+                                        progress = 0.28f
+                                    )
                                 }
-
                                 item {
                                     StorageCategoryRow(
                                         icon = "📁",
@@ -1343,7 +1072,6 @@ fun LaunchwinWin11App() {
                                         progress = storageInfo.ratio
                                     )
                                 }
-
                                 item {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1356,14 +1084,68 @@ fun LaunchwinWin11App() {
                                             .clickable { requestFilePermissions() }
                                             .padding(10.dp)
                                     ) {
-                                        Text(
-                                            text = "🔓 Minta Izin File",
-                                            color = Color(0xFF111827),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "🔓 Minta Izin File",
+                                                color = Color(0xFF111827),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "Akses file untuk Explorer",
+                                                color = Color(0xFF6B7280),
+                                                fontSize = 9.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                         Text(
                                             text = "Buka >",
+                                            color = Color(0xFF2563EB),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                item {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.White)
+                                            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                desktopPackages.clear()
+                                                iconOffsets.clear()
+                                                desktopPackages.add(INTERNAL_PKG_CHROME)
+                                                iconOffsets[INTERNAL_PKG_CHROME] = Pair(260f, 18f)
+                                                widgetOffset = Pair(14f, 10f)
+                                                saveDesktopPackages(context, desktopPackages)
+                                                savePositions(context, iconOffsets)
+                                                saveWidgetPosition(context, widgetOffset)
+                                                statusMessage = "Desktop direset dengan Chrome Desktop."
+                                            }
+                                            .padding(10.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "🧹 Bersihkan Desktop",
+                                                color = Color(0xFF111827),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "Sisakan Chrome Desktop saja",
+                                                color = Color(0xFF6B7280),
+                                                fontSize = 9.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Text(
+                                            text = "Bersihkan",
                                             color = Color(0xFF2563EB),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
@@ -1709,6 +1491,7 @@ fun LaunchwinWin11App() {
                     .border(width = 1.dp, color = Color(0xFF343B46))
                     .zIndex(30f)
             ) {
+                // 1. Rail Ikon Vertikal di Kiri
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween,
@@ -1741,9 +1524,27 @@ fun LaunchwinWin11App() {
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(RoundedCornerShape(4.dp))
+                                .clickable { openChromeDesktopWindow(DEFAULT_CHROME_HOME_URL) }
+                        ) {
+                            Text(
+                                text = "🌐",
+                                color = Color(0xFFE5E7EB),
+                                fontSize = 14.sp
+                            )
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(4.dp))
                                 .clickable { openSettingsWindow("Accounts") }
                         ) {
-                            Text(text = "👤", color = Color(0xFFE5E7EB), fontSize = 14.sp)
+                            Text(
+                                text = "👤",
+                                color = Color(0xFFE5E7EB),
+                                fontSize = 14.sp
+                            )
                         }
 
                         Box(
@@ -1753,7 +1554,11 @@ fun LaunchwinWin11App() {
                                 .clip(RoundedCornerShape(4.dp))
                                 .clickable { openFilesWindow(null) }
                         ) {
-                            Text(text = "📁", color = Color(0xFFE5E7EB), fontSize = 14.sp)
+                            Text(
+                                text = "📁",
+                                color = Color(0xFFE5E7EB),
+                                fontSize = 14.sp
+                            )
                         }
 
                         Box(
@@ -1761,24 +1566,13 @@ fun LaunchwinWin11App() {
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .clickable {
-                                    val pic = Environment.getExternalStoragePublicDirectory(
-                                        Environment.DIRECTORY_PICTURES
-                                    )
-                                    openFilesWindow(pic)
-                                }
+                                .clickable { openSettingsWindow("System") }
                         ) {
-                            Text(text = "🖼️", color = Color(0xFFE5E7EB), fontSize = 14.sp)
-                        }
-
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { openSettingsWindow("Widgets") }
-                        ) {
-                            Text(text = "⚙️", color = Color(0xFFE5E7EB), fontSize = 14.sp)
+                            Text(
+                                text = "⚙️",
+                                color = Color(0xFFE5E7EB),
+                                fontSize = 14.sp
+                            )
                         }
 
                         Box(
@@ -1790,6 +1584,7 @@ fun LaunchwinWin11App() {
                                     isStartOpen = false
                                     isSettingsOpen = false
                                     isExplorerOpen = false
+                                    isChromeOpen = false
                                     focusManager.clearFocus()
                                     isUnlocked = false
                                 }
@@ -1804,6 +1599,7 @@ fun LaunchwinWin11App() {
                     }
                 }
 
+                // 2. Kolom Daftar Aplikasi Tengah (Recently added + Huruf/Kelompok)
                 LazyColumn(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1874,6 +1670,7 @@ fun LaunchwinWin11App() {
                     }
                 }
 
+                // 3. Panel Kanan Live Tiles (Productivity & Explore)
                 LazyColumn(
                     contentPadding = PaddingValues(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -2007,6 +1804,7 @@ fun LaunchwinWin11App() {
                     .weight(1f)
                     .horizontalScroll(rememberScrollState())
             ) {
+                // Tombol Start
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -2029,6 +1827,7 @@ fun LaunchwinWin11App() {
 
                 Spacer(modifier = Modifier.width(6.dp))
 
+                // Kolom "Type here to search" Aktif (Bisa Diklik & Diketik)
                 BasicTextField(
                     value = searchQuery,
                     onValueChange = { typed ->
@@ -2064,7 +1863,11 @@ fun LaunchwinWin11App() {
                                 )
                                 .padding(horizontal = 6.dp)
                         ) {
-                            Text(text = "🔍", fontSize = 11.sp, color = Color(0xFF374151))
+                            Text(
+                                text = "🔍",
+                                fontSize = 11.sp,
+                                color = Color(0xFF374151)
+                            )
                             Spacer(modifier = Modifier.width(5.dp))
                             Box(
                                 contentAlignment = Alignment.CenterStart,
@@ -2106,6 +1909,7 @@ fun LaunchwinWin11App() {
                         }
                 )
 
+                // Aplikasi yang sedang dibuka (kosong jika belum ada yang dibuka)
                 if (openApps.isNotEmpty()) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Row(
@@ -2114,7 +1918,8 @@ fun LaunchwinWin11App() {
                     ) {
                         openApps.forEach { opened ->
                             val isActiveWindow = (opened.packageName == INTERNAL_PKG_FILES && isExplorerOpen) ||
-                                (opened.packageName == INTERNAL_PKG_SETTINGS && isSettingsOpen)
+                                (opened.packageName == INTERNAL_PKG_SETTINGS && isSettingsOpen) ||
+                                (opened.packageName == INTERNAL_PKG_CHROME && isChromeOpen)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
@@ -2132,6 +1937,7 @@ fun LaunchwinWin11App() {
                                             when (opened.packageName) {
                                                 INTERNAL_PKG_FILES -> openFilesWindow(null)
                                                 INTERNAL_PKG_SETTINGS -> openSettingsWindow(selectedSettingCategory)
+                                                INTERNAL_PKG_CHROME -> openChromeDesktopWindow(null)
                                                 else -> launchApp(context, opened.packageName)
                                             }
                                         },
@@ -2142,13 +1948,11 @@ fun LaunchwinWin11App() {
                                     )
                                     .padding(horizontal = 5.dp, vertical = 3.dp)
                             ) {
-                                if (opened.icon != null) {
-                                    AppIconImage(drawable = opened.icon, sizeDp = 16)
-                                } else {
-                                    Text(
-                                        text = if (opened.packageName == INTERNAL_PKG_FILES) "📁" else "⚙️",
-                                        fontSize = 12.sp
-                                    )
+                                when (opened.packageName) {
+                                    INTERNAL_PKG_CHROME -> ChromeDesktopBadge(sizeDp = 16)
+                                    INTERNAL_PKG_FILES -> Text(text = "📁", fontSize = 12.sp)
+                                    INTERNAL_PKG_SETTINGS -> Text(text = "⚙️", fontSize = 12.sp)
+                                    else -> AppIconImage(drawable = opened.icon, sizeDp = 16)
                                 }
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
@@ -2158,7 +1962,7 @@ fun LaunchwinWin11App() {
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.width(48.dp)
+                                    modifier = Modifier.width(56.dp)
                                 )
                             }
                         }
@@ -2168,12 +1972,13 @@ fun LaunchwinWin11App() {
 
             Spacer(modifier = Modifier.width(4.dp))
 
+            // Tray Pojok Kanan Bawah
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable { openSettingsWindow("Widgets") }
+                    .clickable { openSettingsWindow("System") }
                     .padding(horizontal = 2.dp, vertical = 2.dp)
             ) {
                 Text(
@@ -2290,7 +2095,7 @@ fun LaunchwinWin11App() {
                         .background(Color(0xFF1D63B8))
                 ) {
                     Text(
-                        text = activeWidgets.size.toString(),
+                        text = "1",
                         color = Color.White,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
@@ -2299,6 +2104,330 @@ fun LaunchwinWin11App() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ChromeDesktopBadge(
+    sizeDp: Int,
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier = modifier
+            .size(sizeDp.dp)
+            .clip(CircleShape)
+            .background(Color.White)
+    ) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = size.minDimension / 2f
+        drawCircle(color = Color(0xFFEA4335), radius = radius, center = center)
+        drawArc(
+            color = Color(0xFFFBBC05),
+            startAngle = 30f,
+            sweepAngle = 120f,
+            useCenter = true,
+            topLeft = Offset.Zero,
+            size = size
+        )
+        drawArc(
+            color = Color(0xFF34A853),
+            startAngle = 150f,
+            sweepAngle = 120f,
+            useCenter = true,
+            topLeft = Offset.Zero,
+            size = size
+        )
+        drawCircle(color = Color.White, radius = radius * 0.44f, center = center)
+        drawCircle(color = Color(0xFF4285F4), radius = radius * 0.34f, center = center)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun ChromeDesktopWindow(
+    title: String,
+    urlInput: String,
+    activeUrl: String,
+    progress: Int,
+    reloadTick: Int,
+    offset: Pair<Float, Float>,
+    onOffsetChange: (Pair<Float, Float>) -> Unit,
+    onUrlInputChange: (String) -> Unit,
+    onNavigate: (String) -> Unit,
+    onPageLoaded: (String?, String?) -> Unit,
+    onProgressChange: (Int) -> Unit,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    Surface(
+        color = Color(0xFF202124),
+        shape = RoundedCornerShape(12.dp),
+        shadowElevation = 24.dp,
+        modifier = Modifier
+            .zIndex(36f)
+            .offset {
+                IntOffset(
+                    x = offset.first.roundToInt(),
+                    y = offset.second.roundToInt()
+                )
+            }
+            .fillMaxWidth(0.97f)
+            .fillMaxHeight(0.86f)
+            .border(1.dp, Color(0xFF3C4043), RoundedCornerShape(12.dp))
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Title bar bergaya Chrome Desktop
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF292A2D))
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            onOffsetChange(
+                                Pair(offset.first + dragAmount.x, offset.second + dragAmount.y)
+                            )
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 7.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    ChromeDesktopBadge(sizeDp = 16)
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        text = "$title • Desktop",
+                        color = Color(0xFFE8EAED),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xFF3C4043))
+                            .clickable { onOffsetChange(Pair(6f, 18f)) }
+                    ) {
+                        Text(text = "□", color = Color(0xFFE8EAED), fontSize = 10.sp)
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xFF5F2120))
+                            .clickable(onClick = onClose)
+                    ) {
+                        Text(text = "✕", color = Color(0xFFF28B82), fontSize = 11.sp)
+                    }
+                }
+            }
+
+            // Navigation & Address Bar
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF323639))
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF3C4043))
+                        .clickable {
+                            webViewRef?.let { if (it.canGoBack()) it.goBack() }
+                        }
+                ) {
+                    Text(text = "←", color = Color(0xFFE8EAED), fontSize = 12.sp)
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF3C4043))
+                        .clickable {
+                            webViewRef?.let { if (it.canGoForward()) it.goForward() }
+                        }
+                ) {
+                    Text(text = "→", color = Color(0xFFE8EAED), fontSize = 12.sp)
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF3C4043))
+                        .clickable { webViewRef?.reload() }
+                ) {
+                    Text(text = "↻", color = Color(0xFFE8EAED), fontSize = 12.sp)
+                }
+
+                BasicTextField(
+                    value = urlInput,
+                    onValueChange = onUrlInputChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = Color(0xFFE8EAED),
+                        fontSize = 11.sp
+                    ),
+                    cursorBrush = SolidColor(Color(0xFF8AB4F8)),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(
+                        onGo = { onNavigate(urlInput) }
+                    ),
+                    decorationBox = { innerTextField ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(Color(0xFF202124))
+                                .border(1.dp, Color(0xFF5F6368), RoundedCornerShape(15.dp))
+                                .padding(horizontal = 10.dp)
+                        ) {
+                            Text(text = "🖥️", fontSize = 10.sp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                contentAlignment = Alignment.CenterStart,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (urlInput.isEmpty()) {
+                                    Text(
+                                        text = "Search or type desktop URL",
+                                        color = Color(0xFF9AA0A6),
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF8AB4F8))
+                        .clickable { onNavigate(urlInput) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Go",
+                        color = Color(0xFF202124),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (progress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { progress / 100f },
+                    color = Color(0xFF8AB4F8),
+                    trackColor = Color(0xFF3C4043),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                )
+            }
+
+            AndroidView(
+                factory = {
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadWithOverviewMode = true
+                        settings.useWideViewPort = true
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.setSupportZoom(true)
+                        settings.userAgentString = DESKTOP_CHROME_USER_AGENT
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean = false
+
+                            override fun onPageStarted(
+                                view: WebView?,
+                                url: String?,
+                                favicon: Bitmap?
+                            ) {
+                                onPageLoaded(view?.title, url)
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                onPageLoaded(view?.title, url)
+                            }
+                        }
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                onProgressChange(newProgress)
+                            }
+
+                            override fun onReceivedTitle(view: WebView?, title: String?) {
+                                onPageLoaded(title, view?.url)
+                            }
+                        }
+                        loadUrl(activeUrl)
+                        webViewRef = this
+                    }
+                },
+                update = { view ->
+                    webViewRef = view
+                    val currentTag = view.tag as? String
+                    val targetKey = "$activeUrl#$reloadTick"
+                    if (currentTag != targetKey) {
+                        view.tag = targetKey
+                        view.settings.userAgentString = DESKTOP_CHROME_USER_AGENT
+                        view.loadUrl(activeUrl)
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+        }
+    }
+}
+
+private fun normalizeBrowserUrl(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return DEFAULT_CHROME_HOME_URL
+    if (trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true)
+    ) {
+        return trimmed
+    }
+    val hasDotWithoutSpace = trimmed.contains(".") && !trimmed.contains(" ")
+    return if (hasDotWithoutSpace) {
+        "https://$trimmed"
+    } else {
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+        "https://www.google.com/search?q=$encoded"
     }
 }
 
@@ -2420,7 +2549,7 @@ private fun FirstEntryLoadingScreen(
 
     val statusText = when {
         animatedProgress < 0.30f -> "Memuat komponen Launchwin..."
-        animatedProgress < 0.60f -> "Menyiapkan desktop & 15 widget..."
+        animatedProgress < 0.60f -> "Menyiapkan desktop & widget..."
         animatedProgress < 0.85f -> if (hasExistingLock) "Memverifikasi kunci nomor..." else "Menyiapkan kunci nomor pertama..."
         else -> "Hampir siap..."
     }
@@ -2977,7 +3106,6 @@ private fun StorageCategoryRow(
 private fun settingIconFor(category: String): String {
     return when (category) {
         "Home" -> "🏠"
-        "Widgets" -> "🧩"
         "System" -> "💻"
         "Bluetooth & devices" -> "🔵"
         "Network & internet" -> "🌐"
@@ -3221,36 +3349,6 @@ private fun readStorageInfo(): StorageInfo {
     }
 }
 
-private fun readRamSummary(context: Context): String {
-    return try {
-        val actMgr = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val memInfo = ActivityManager.MemoryInfo()
-        actMgr?.getMemoryInfo(memInfo)
-        val totalGb = memInfo.totalMem.toDouble() / (1024.0 * 1024.0 * 1024.0)
-        val availGb = memInfo.availMem.toDouble() / (1024.0 * 1024.0 * 1024.0)
-        val usedGb = (totalGb - availGb).coerceAtLeast(0.0)
-        String.format(Locale.US, "%.1f / %.1f GB", usedGb, totalGb)
-    } catch (_: Exception) {
-        "N/A"
-    }
-}
-
-private fun readNetworkStatus(context: Context): String {
-    return try {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val active = cm?.activeNetwork ?: return "Offline"
-        val caps = cm.getNetworkCapabilities(active) ?: return "Offline"
-        when {
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi Connected"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile Data"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-            else -> "Connected"
-        }
-    } catch (_: Exception) {
-        "Network Ready"
-    }
-}
-
 private fun readBatteryPercent(context: Context): Int {
     return try {
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -3271,98 +3369,44 @@ private fun formatNow(pattern: String): String {
     }
 }
 
-private fun loadActiveWidgets(context: Context): List<String> {
+private fun loadWidgetVisible(context: Context): Boolean {
+    return try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_WIDGET_VISIBLE, true)
+    } catch (_: Exception) {
+        true
+    }
+}
+
+private fun saveWidgetVisible(context: Context, visible: Boolean) {
+    try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_WIDGET_VISIBLE, visible)
+            .apply()
+    } catch (_: Exception) {
+    }
+}
+
+private fun loadWidgetPosition(context: Context): Pair<Float, Float> {
     return try {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_ACTIVE_WIDGETS, "w_clock")
+            .getString(KEY_WIDGET_POS, "14|10")
             .orEmpty()
-        if (raw.isBlank()) {
-            listOf("w_clock")
-        } else {
-            val validIds = AVAILABLE_15_WIDGETS.map { it.id }.toSet()
-            raw.split(",").map { it.trim() }.filter { it in validIds }.distinct()
-        }
+        val parts = raw.split("|")
+        val x = parts.getOrNull(0)?.toFloatOrNull() ?: 14f
+        val y = parts.getOrNull(1)?.toFloatOrNull() ?: 10f
+        Pair(x, y)
     } catch (_: Exception) {
-        listOf("w_clock")
+        Pair(14f, 10f)
     }
 }
 
-private fun saveActiveWidgets(context: Context, list: List<String>) {
+private fun saveWidgetPosition(context: Context, pos: Pair<Float, Float>) {
     try {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_ACTIVE_WIDGETS, list.distinct().joinToString(","))
-            .apply()
-    } catch (_: Exception) {
-    }
-}
-
-private fun loadWidgetPositions(context: Context): Map<String, Pair<Float, Float>> {
-    return try {
-        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_WIDGET_POSITIONS, "")
-            .orEmpty()
-        if (raw.isBlank()) return emptyMap()
-        raw.split(";").mapNotNull { entry ->
-            val parts = entry.split("|")
-            if (parts.size != 3) return@mapNotNull null
-            val id = parts[0].trim()
-            val x = parts[1].toFloatOrNull() ?: return@mapNotNull null
-            val y = parts[2].toFloatOrNull() ?: return@mapNotNull null
-            id to Pair(x, y)
-        }.toMap()
-    } catch (_: Exception) {
-        emptyMap()
-    }
-}
-
-private fun saveWidgetPositions(context: Context, map: Map<String, Pair<Float, Float>>) {
-    try {
-        val serialized = map.entries.joinToString(";") { (id, xy) ->
-            "$id|${xy.first}|${xy.second}"
-        }
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_WIDGET_POSITIONS, serialized)
-            .apply()
-    } catch (_: Exception) {
-    }
-}
-
-private fun loadQuickNote(context: Context): String {
-    return try {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_WIDGET_NOTE, "")
-            .orEmpty()
-    } catch (_: Exception) {
-        ""
-    }
-}
-
-private fun saveQuickNote(context: Context, note: String) {
-    try {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_WIDGET_NOTE, note)
-            .apply()
-    } catch (_: Exception) {
-    }
-}
-
-private fun loadCounterValue(context: Context): Int {
-    return try {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getInt(KEY_WIDGET_COUNTER, 0)
-    } catch (_: Exception) {
-        0
-    }
-}
-
-private fun saveCounterValue(context: Context, value: Int) {
-    try {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putInt(KEY_WIDGET_COUNTER, value)
+            .putString(KEY_WIDGET_POS, "${pos.first}|${pos.second}")
             .apply()
     } catch (_: Exception) {
     }
@@ -3422,39 +3466,26 @@ private fun verifyLockNumber(context: Context, enteredNumber: String): Boolean {
     }
 }
 
-private fun loadSavedDesktopPackages(context: Context): List<String> {
-    return try {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_DESKTOP_PKGS, "").orEmpty()
-        if (raw.isBlank()) emptyList() else raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+private fun clearDesktopAppsState(context: Context) {
+    try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_DESKTOP_CLEARED, true)
+            .putString(KEY_DESKTOP_PKGS, "")
+            .putString(KEY_DESKTOP_POSITIONS, "")
+            .apply()
     } catch (_: Exception) {
-        emptyList()
     }
 }
 
 private fun saveDesktopPackages(context: Context, packages: List<String>) {
     try {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_DESKTOP_PKGS, packages.take(MAX_DESKTOP_APPS).joinToString(",")).apply()
+        prefs.edit()
+            .putBoolean(KEY_DESKTOP_CLEARED, packages.isEmpty())
+            .putString(KEY_DESKTOP_PKGS, packages.take(MAX_DESKTOP_APPS).joinToString(","))
+            .apply()
     } catch (_: Exception) {
-    }
-}
-
-private fun loadSavedPositions(context: Context): Map<String, Pair<Float, Float>> {
-    return try {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_DESKTOP_POSITIONS, "").orEmpty()
-        if (raw.isBlank()) return emptyMap()
-        raw.split(";").mapNotNull { entry ->
-            val parts = entry.split("|")
-            if (parts.size != 3) return@mapNotNull null
-            val pkg = parts[0].trim()
-            val x = parts[1].toFloatOrNull() ?: return@mapNotNull null
-            val y = parts[2].toFloatOrNull() ?: return@mapNotNull null
-            pkg to Pair(x, y)
-        }.toMap()
-    } catch (_: Exception) {
-        emptyMap()
     }
 }
 
