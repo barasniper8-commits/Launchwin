@@ -17,23 +17,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,12 +54,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -69,10 +71,12 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
 private const val PREFS_NAME = "launchwin_win11_prefs"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
+private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
 
 data class InstalledAppItem(
     val label: String,
@@ -146,6 +150,13 @@ fun LaunchwinWin11App() {
         }
     }
 
+    val iconOffsets = remember {
+        mutableStateMapOf<String, Pair<Float, Float>>().apply {
+            putAll(loadSavedPositions(context))
+        }
+    }
+
+    var draggedPackage by remember { mutableStateOf<String?>(null) }
     var isStartOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -192,6 +203,7 @@ fun LaunchwinWin11App() {
                 )
             )
     ) {
+        // Aksen wallpaper Windows 11
         Box(
             modifier = Modifier
                 .size(340.dp)
@@ -200,94 +212,100 @@ fun LaunchwinWin11App() {
                 .background(Color(0x2638BDF8))
         )
 
-        Column(
+        // Area Desktop (maksimal 8 ikon yang dapat digeser satu per satu)
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 74.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 70.dp)
                 .clickable(enabled = isStartOpen) {
                     isStartOpen = false
                 }
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x550B1220))
-                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = "Desktop (${desktopApps.size}/$MAX_DESKTOP_APPS)",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Storage: ${storageInfo.formattedSummary}",
-                    color = Color(0xFFBAE6FD),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
             if (statusMessage != null) {
-                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = statusMessage.orEmpty(),
                     color = Color(0xFFFDE047),
                     fontSize = 11.sp,
                     modifier = Modifier
+                        .align(Alignment.TopCenter)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0x88090D16))
                         .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .zIndex(20f)
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            desktopApps.forEachIndexed { index, app ->
+                val defaultX = (index % 4) * 215f
+                val defaultY = (index / 4) * 255f + 24f
+                val currentPos = iconOffsets[app.packageName] ?: Pair(defaultX, defaultY)
+                val isDraggingThis = draggedPackage == app.packageName
 
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                contentPadding = PaddingValues(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(desktopApps, key = { "desk_${it.packageName}" }) { app ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0x330B1324))
-                            .combinedClickable(
-                                onClick = {
-                                    isStartOpen = false
-                                    launchApp(context, app.packageName)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .width(84.dp)
+                        .zIndex(if (isDraggingThis) 15f else 1f)
+                        .offset {
+                            IntOffset(
+                                x = currentPos.first.roundToInt(),
+                                y = currentPos.second.roundToInt()
+                            )
+                        }
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isDraggingThis) Color(0x661E3A8A) else Color(0x330B1324))
+                        .pointerInput(app.packageName) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    draggedPackage = app.packageName
                                 },
-                                onLongClick = {
-                                    desktopPackages.remove(app.packageName)
-                                    saveDesktopPackages(context, desktopPackages)
-                                    statusMessage = "Dihapus dari desktop: ${app.label}"
+                                onDragEnd = {
+                                    draggedPackage = null
+                                    savePositions(context, iconOffsets)
+                                },
+                                onDragCancel = {
+                                    draggedPackage = null
+                                    savePositions(context, iconOffsets)
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val latest = iconOffsets[app.packageName] ?: currentPos
+                                    iconOffsets[app.packageName] = Pair(
+                                        latest.first + dragAmount.x,
+                                        latest.second + dragAmount.y
+                                    )
                                 }
                             )
-                            .padding(vertical = 10.dp, horizontal = 6.dp)
-                    ) {
-                        AppIconImage(drawable = app.icon, sizeDp = 46)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = app.label,
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
+                        }
+                        .combinedClickable(
+                            onClick = {
+                                launchApp(context, app.packageName)
+                            },
+                            onLongClick = {
+                                desktopPackages.remove(app.packageName)
+                                iconOffsets.remove(app.packageName)
+                                saveDesktopPackages(context, desktopPackages)
+                                savePositions(context, iconOffsets)
+                                statusMessage = "Dihapus dari desktop: ${app.label}"
+                            }
                         )
-                    }
+                        .padding(vertical = 8.dp, horizontal = 4.dp)
+                ) {
+                    AppIconImage(drawable = app.icon, sizeDp = 46)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = app.label,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
 
+        // Start Menu Windows 11 Style (tetap terbuka saat aplikasi diklik)
         if (isStartOpen) {
             Surface(
                 color = Color(0xF2141923),
@@ -299,6 +317,7 @@ fun LaunchwinWin11App() {
                     .fillMaxWidth()
                     .fillMaxHeight(0.72f)
                     .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                    .zIndex(30f)
             ) {
                 Column(
                     modifier = Modifier
@@ -396,7 +415,7 @@ fun LaunchwinWin11App() {
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "Semua Aplikasi (${filteredApps.size}) • Ketuk '+' untuk pin ke Desktop",
+                        text = "Semua Aplikasi (${filteredApps.size}) • Seret ikon desktop bebas",
                         color = Color(0xFFCBD5E1),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
@@ -418,7 +437,7 @@ fun LaunchwinWin11App() {
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFF1B2230))
                                     .clickable {
-                                        isStartOpen = false
+                                        // Start sengaja tidak ditutup saat aplikasi diklik
                                         launchApp(context, app.packageName)
                                     }
                                     .padding(horizontal = 10.dp, vertical = 7.dp)
@@ -450,13 +469,23 @@ fun LaunchwinWin11App() {
                                         .clickable {
                                             if (isPinned) {
                                                 desktopPackages.remove(app.packageName)
+                                                iconOffsets.remove(app.packageName)
                                                 saveDesktopPackages(context, desktopPackages)
+                                                savePositions(context, iconOffsets)
                                                 statusMessage = "Dihapus dari desktop: ${app.label}"
                                             } else if (desktopPackages.size >= MAX_DESKTOP_APPS) {
                                                 statusMessage = "Maksimal $MAX_DESKTOP_APPS ikon di desktop. Tahan lama ikon desktop untuk melepas."
                                             } else {
+                                                val idx = desktopPackages.size
                                                 desktopPackages.add(app.packageName)
+                                                if (!iconOffsets.containsKey(app.packageName)) {
+                                                    iconOffsets[app.packageName] = Pair(
+                                                        (idx % 4) * 215f,
+                                                        (idx / 4) * 255f + 24f
+                                                    )
+                                                }
                                                 saveDesktopPackages(context, desktopPackages)
+                                                savePositions(context, iconOffsets)
                                                 statusMessage = "Ditambahkan ke desktop: ${app.label}"
                                             }
                                         }
@@ -476,6 +505,7 @@ fun LaunchwinWin11App() {
             }
         }
 
+        // Taskbar Windows 11 Style di bagian bawah
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -486,6 +516,7 @@ fun LaunchwinWin11App() {
                 .background(Color(0xE60B101B))
                 .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                 .padding(horizontal = 10.dp)
+                .zIndex(40f)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -676,6 +707,35 @@ private fun saveDesktopPackages(context: Context, packages: List<String>) {
     try {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_DESKTOP_PKGS, packages.take(MAX_DESKTOP_APPS).joinToString(",")).apply()
+    } catch (_: Exception) {
+    }
+}
+
+private fun loadSavedPositions(context: Context): Map<String, Pair<Float, Float>> {
+    return try {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_DESKTOP_POSITIONS, "").orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        raw.split(";").mapNotNull { entry ->
+            val parts = entry.split("|")
+            if (parts.size != 3) return@mapNotNull null
+            val pkg = parts[0].trim()
+            val x = parts[1].toFloatOrNull() ?: return@mapNotNull null
+            val y = parts[2].toFloatOrNull() ?: return@mapNotNull null
+            pkg to Pair(x, y)
+        }.toMap()
+    } catch (_: Exception) {
+        emptyMap()
+    }
+}
+
+private fun savePositions(context: Context, positions: Map<String, Pair<Float, Float>>) {
+    try {
+        val serialized = positions.entries.joinToString(";") { (pkg, xy) ->
+            "$pkg|${xy.first}|${xy.second}"
+        }
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_DESKTOP_POSITIONS, serialized).apply()
     } catch (_: Exception) {
     }
 }
