@@ -65,8 +65,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -110,6 +108,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -227,6 +226,9 @@ fun LaunchwinWin11App() {
     val focusManager = LocalFocusManager.current
     val searchFocusRequester = remember { FocusRequester() }
     val allApps = remember { loadInstalledApps(context.packageManager, context.packageName) }
+    val wallpaperDrawable = remember(context) {
+        loadWallpaperDrawable(context, "desktop_bg")
+    }
 
     var showIntroLoading by remember { mutableStateOf(true) }
     var isLockCreated by remember { mutableStateOf(isLockNumberCreated(context)) }
@@ -236,6 +238,7 @@ fun LaunchwinWin11App() {
     if (showIntroLoading) {
         FirstEntryLoadingScreen(
             hasExistingLock = isLockCreated,
+            wallpaperDrawable = wallpaperDrawable,
             onLoadingFinished = {
                 showIntroLoading = false
             }
@@ -247,6 +250,7 @@ fun LaunchwinWin11App() {
         NumberLockScreen(
             isLockAlreadyCreated = isLockCreated,
             initialName = savedUserName,
+            wallpaperDrawable = wallpaperDrawable,
             onCreateLockSuccess = { name, lockNumber ->
                 saveFirstLockNumber(context, name, lockNumber)
                 savedUserName = name
@@ -361,10 +365,6 @@ fun LaunchwinWin11App() {
         focusManager.clearFocus()
         markAppAsOpened(app)
         launchApp(context, app.packageName)
-    }
-
-    val wallpaperDrawable = remember(context) {
-        loadWallpaperDrawable(context, "desktop_bg")
     }
 
     val legacyPermissionLauncher = rememberLauncherForActivityResult(
@@ -819,31 +819,37 @@ fun LaunchwinWin11App() {
                                 )
                             }
 
-                            OutlinedTextField(
+                            BasicTextField(
                                 value = settingSearchQuery,
                                 onValueChange = { settingSearchQuery = it },
-                                placeholder = {
-                                    Text(
-                                        text = "Find a setting",
-                                        color = Color(0xFF6B7280),
-                                        fontSize = 10.sp,
-                                        maxLines = 1
-                                    )
-                                },
                                 singleLine = true,
-                                shape = RoundedCornerShape(7.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = Color.White,
-                                    unfocusedContainerColor = Color.White,
-                                    focusedTextColor = Color(0xFF111827),
-                                    unfocusedTextColor = Color(0xFF111827),
-                                    focusedBorderColor = Color(0xFF2563EB),
-                                    unfocusedBorderColor = Color(0xFFD1D5DB),
-                                    cursorColor = Color(0xFF2563EB)
+                                textStyle = TextStyle(
+                                    color = Color(0xFF111827),
+                                    fontSize = 10.sp
                                 ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(40.dp)
+                                cursorBrush = SolidColor(Color(0xFF2563EB)),
+                                decorationBox = { innerTextField ->
+                                    Box(
+                                        contentAlignment = Alignment.CenterStart,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(Color.White)
+                                            .border(1.dp, Color(0xFFD1D5DB), RoundedCornerShape(7.dp))
+                                            .padding(horizontal = 8.dp)
+                                    ) {
+                                        if (settingSearchQuery.isEmpty()) {
+                                            Text(
+                                                text = "Find a setting",
+                                                color = Color(0xFF6B7280),
+                                                fontSize = 10.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                }
                             )
 
                             Spacer(modifier = Modifier.height(8.dp))
@@ -2085,6 +2091,7 @@ private fun buildStartListRows(
 @Composable
 private fun FirstEntryLoadingScreen(
     hasExistingLock: Boolean,
+    wallpaperDrawable: Drawable?,
     onLoadingFinished: () -> Unit
 ) {
     var rawProgress by remember { mutableStateOf(0f) }
@@ -2135,35 +2142,41 @@ private fun FirstEntryLoadingScreen(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF050B16),
-                        Color(0xFF0B1F42),
-                        Color(0xFF133875),
-                        Color(0xFF071124)
-                    )
-                )
-            )
-            .padding(24.dp)
+            .background(Color(0xFF060B17))
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                color = Color(0x2838BDF8),
-                radius = size.minDimension * 0.44f,
-                center = Offset(size.width * 0.5f, size.height * 0.38f)
+        if (wallpaperDrawable != null) {
+            AnimatedWallpaperView(
+                drawable = wallpaperDrawable,
+                modifier = Modifier.fillMaxSize()
             )
-            drawCircle(
-                color = Color(0x222563EB),
-                radius = size.minDimension * 0.62f,
-                center = Offset(size.width * 0.5f, size.height * 0.55f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x99060B17))
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF050B16),
+                                Color(0xFF0B1F42),
+                                Color(0xFF133875),
+                                Color(0xFF071124)
+                            )
+                        )
+                    )
             )
         }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -2256,216 +2269,361 @@ private fun FirstEntryLoadingScreen(
 private fun NumberLockScreen(
     isLockAlreadyCreated: Boolean,
     initialName: String,
+    wallpaperDrawable: Drawable?,
     onCreateLockSuccess: (String, String) -> Unit,
     onVerifyLockNumber: (String) -> Boolean,
     onUnlockSuccess: () -> Unit
 ) {
+    var isSignUpMode by remember { mutableStateOf(!isLockAlreadyCreated) }
     var nameInput by remember { mutableStateOf(initialName) }
     var numberInput by remember { mutableStateOf("") }
     var confirmNumberInput by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     Box(
-        contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF070D1A),
-                        Color(0xFF0F2347),
-                        Color(0xFF173A7A)
-                    )
-                )
-            )
-            .padding(20.dp)
+            .background(Color(0xFF0A1020))
     ) {
-        Surface(
-            color = Color(0xF0121826),
-            shape = RoundedCornerShape(20.dp),
-            shadowElevation = 18.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+        if (wallpaperDrawable != null) {
+            AnimatedWallpaperView(
+                drawable = wallpaperDrawable,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(22.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1D4ED8))
-                ) {
-                    Text(
-                        text = "🔐",
-                        fontSize = 26.sp
+                    .fillMaxSize()
+                    .background(Color(0x4D060B17))
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF070D1A),
+                                Color(0xFF0F2347),
+                                Color(0xFF173A7A)
+                            )
+                        )
                     )
-                }
+            )
+        }
+
+        // Header pojok kiri atas (Brand + Panah Kembali)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .zIndex(10f)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF22D3EE))
+            ) {
+                Text(
+                    text = "W11",
+                    color = Color(0xFF061326),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "LAUNCHWIN",
+                color = Color(0xFF67E8F9),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                text = "←",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        if (isSignUpMode && isLockAlreadyCreated) {
+                            isSignUpMode = false
+                            errorMessage = null
+                        } else {
+                            numberInput = ""
+                            confirmNumberInput = ""
+                            errorMessage = null
+                        }
+                    }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+
+        // Split Card Login / Sign Up ala Gambar Referensi
+        Row(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth(0.92f)
+                .clip(RoundedCornerShape(4.dp))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(4.dp))
+        ) {
+            // Panel Kiri: Form Login / Sign Up
+            Column(
+                modifier = Modifier
+                    .weight(1.25f)
+                    .background(Color(0xE61C2029))
+                    .padding(horizontal = 16.dp, vertical = 18.dp)
+            ) {
+                Text(
+                    text = if (isSignUpMode) "Sign Up" else "Login",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = if (isLockAlreadyCreated) "Kunci Nomor Aktif" else "Buat Kunci Nomor Pertama",
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = if (isLockAlreadyCreated) {
-                        "Masukkan nomor pertama yang sudah dibuat untuk masuk ke ${initialName.ifBlank { "akun ini" }}."
-                    } else {
-                        "Nomor pertama yang kamu buat akan terkunci permanen. Hanya nomor ini yang bisa dipakai login."
-                    },
-                    color = Color(0xFF94A3B8),
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                if (!isLockAlreadyCreated) {
-                    OutlinedTextField(
+                if (isSignUpMode) {
+                    AuthUnderlineField(
                         value = nameInput,
                         onValueChange = {
                             nameInput = it
                             errorMessage = null
                         },
-                        label = { Text("Nama Pengguna", color = Color(0xFF94A3B8)) },
-                        placeholder = { Text("Contoh: Arianto", color = Color(0xFF64748B)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF38BDF8),
-                            unfocusedBorderColor = Color(0xFF334155),
-                            cursorColor = Color(0xFF38BDF8)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                        placeholder = "Your name / account",
+                        isPassword = false,
+                        keyboardType = KeyboardType.Text
                     )
-
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                OutlinedTextField(
+                AuthUnderlineField(
                     value = numberInput,
                     onValueChange = { raw ->
                         numberInput = raw.filter { it.isDigit() }
                         errorMessage = null
                     },
-                    label = {
-                        Text(
-                            text = if (isLockAlreadyCreated) "Nomor Kunci Pertama" else "Buat Nomor Kunci (Angka)",
-                            color = Color(0xFF94A3B8)
-                        )
-                    },
-                    placeholder = { Text("Minimal 4 digit angka", color = Color(0xFF64748B)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    visualTransformation = PasswordVisualTransformation(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFF38BDF8),
-                        unfocusedBorderColor = Color(0xFF334155),
-                        cursorColor = Color(0xFF38BDF8)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                    placeholder = if (isSignUpMode) "Create lock number" else "Your lock number",
+                    isPassword = true,
+                    keyboardType = KeyboardType.NumberPassword
                 )
 
-                if (!isLockAlreadyCreated) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                    OutlinedTextField(
+                if (isSignUpMode) {
+                    AuthUnderlineField(
                         value = confirmNumberInput,
                         onValueChange = { raw ->
                             confirmNumberInput = raw.filter { it.isDigit() }
                             errorMessage = null
                         },
-                        label = { Text("Ulangi Nomor Kunci", color = Color(0xFF94A3B8)) },
-                        placeholder = { Text("Ketik ulang nomor yang sama", color = Color(0xFF64748B)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        visualTransformation = PasswordVisualTransformation(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF38BDF8),
-                            unfocusedBorderColor = Color(0xFF334155),
-                            cursorColor = Color(0xFF38BDF8)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                        placeholder = "Confirm lock number",
+                        isPassword = true,
+                        keyboardType = KeyboardType.NumberPassword
                     )
+                } else {
+                    Text(
+                        text = if (savedUserName.isNotBlank()) "Account: $savedUserName" else "Enter first created number",
+                        color = Color(0xFF9CA3AF),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                    )
+                    HorizontalDivider(color = Color(0xFF4B5563), thickness = 1.dp)
                 }
 
                 if (errorMessage != null) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = errorMessage.orEmpty(),
                         color = Color(0xFFF87171),
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center
+                        fontSize = 10.sp
                     )
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                Button(
-                    onClick = {
-                        if (!isLockAlreadyCreated) {
-                            val cleanName = nameInput.trim()
-                            if (cleanName.isEmpty()) {
-                                errorMessage = "Nama pengguna wajib diisi."
-                                return@Button
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .background(Color(0xFF26A6D1), RoundedCornerShape(2.dp))
+                            .clickable {
+                                if (isSignUpMode) {
+                                    val cleanName = nameInput.trim()
+                                    if (cleanName.isEmpty()) {
+                                        errorMessage = "Nama wajib diisi."
+                                        return@clickable
+                                    }
+                                    if (numberInput.length < 4) {
+                                        errorMessage = "Nomor minimal 4 digit."
+                                        return@clickable
+                                    }
+                                    if (numberInput != confirmNumberInput) {
+                                        errorMessage = "Konfirmasi nomor tidak sama."
+                                        return@clickable
+                                    }
+                                    onCreateLockSuccess(cleanName, numberInput)
+                                } else {
+                                    if (numberInput.isBlank()) {
+                                        errorMessage = "Masukkan nomor kunci."
+                                        return@clickable
+                                    }
+                                    if (onVerifyLockNumber(numberInput)) {
+                                        onUnlockSuccess()
+                                    } else {
+                                        errorMessage = "Nomor tidak cocok dengan kunci pertama."
+                                    }
+                                }
                             }
-                            if (numberInput.length < 4) {
-                                errorMessage = "Kunci nomor minimal 4 digit angka."
-                                return@Button
-                            }
-                            if (numberInput != confirmNumberInput) {
-                                errorMessage = "Konfirmasi nomor tidak sama. Pastikan sama persis."
-                                return@Button
-                            }
-                            onCreateLockSuccess(cleanName, numberInput)
-                        } else {
-                            if (numberInput.isBlank()) {
-                                errorMessage = "Masukkan nomor kunci terlebih dahulu."
-                                return@Button
-                            }
-                            if (onVerifyLockNumber(numberInput)) {
-                                onUnlockSuccess()
+                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = if (isSignUpMode) "SIGN UP" else "LOGIN",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Text(
+                        text = if (isSignUpMode) "Back to login?" else "First lock info?",
+                        color = Color(0xFFD1D5DB),
+                        fontSize = 10.sp,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable {
+                            errorMessage = if (isSignUpMode) {
+                                null
                             } else {
-                                errorMessage = "Nomor salah! Hanya bisa login dengan nomor pertama yang dibuat."
+                                "Nomor pertama bersifat permanen setelah dibuat."
+                            }
+                            if (isSignUpMode && isLockAlreadyCreated) {
+                                isSignUpMode = false
                             }
                         }
+                    )
+                }
+            }
+
+            // Panel Kanan: Aksen Cyan/Biru ala Gambar Referensi
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(0.95f)
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xCC22B8CF),
+                                Color(0xCC1C7ED6)
+                            )
+                        )
+                    )
+                    .padding(horizontal = 10.dp, vertical = 18.dp)
+            ) {
+                Text(
+                    text = if (isSignUpMode) "Login |" else "Login |",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = if (isSignUpMode) {
+                        "Already set your lock number? Switch below."
+                    } else {
+                        "Don't have a lock number? Click below."
                     },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF2563EB),
-                        contentColor = Color.White
-                    ),
+                    color = Color(0xF0FFFFFF),
+                    fontSize = 10.sp,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
+                        .background(Color(0xE6262B35), RoundedCornerShape(2.dp))
+                        .clickable {
+                            errorMessage = null
+                            if (isSignUpMode && isLockAlreadyCreated) {
+                                isSignUpMode = false
+                            } else if (!isSignUpMode && !isLockAlreadyCreated) {
+                                isSignUpMode = true
+                            } else if (isLockAlreadyCreated) {
+                                errorMessage = "Kunci nomor pertama sudah dibuat dan permanen."
+                            } else {
+                                isSignUpMode = true
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
                     Text(
-                        text = if (isLockAlreadyCreated) "Buka Kunci & Masuk" else "Kunci & Simpan Nomor",
-                        fontSize = 14.sp,
+                        text = if (isSignUpMode) "LOGIN" else "SIGN UP",
+                        color = Color.White,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AuthUnderlineField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    isPassword: Boolean,
+    keyboardType: KeyboardType
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(
+                color = Color.White,
+                fontSize = 11.sp
+            ),
+            cursorBrush = SolidColor(Color(0xFF22D3EE)),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            decorationBox = { innerTextField ->
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp)
+                ) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            color = Color(0xFF9CA3AF),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    innerTextField()
+                }
+            }
+        )
+        HorizontalDivider(color = Color(0xFF4B5563), thickness = 1.dp)
     }
 }
 
