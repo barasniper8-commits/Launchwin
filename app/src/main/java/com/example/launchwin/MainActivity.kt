@@ -6,10 +6,12 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.webkit.MimeTypeMap
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -45,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -76,11 +79,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -90,6 +95,8 @@ private const val MAX_DESKTOP_APPS = 8
 private const val PREFS_NAME = "launchwin_win11_prefs"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
+private const val KEY_WIDGET_VISIBLE = "widget_visible"
+private const val KEY_WIDGET_POS = "widget_pos"
 private const val KEY_FIRST_LOGIN_DONE = "first_login_done"
 private const val KEY_USER_NAME = "user_name"
 private const val KEY_USER_PIN = "user_pin"
@@ -187,15 +194,24 @@ fun LaunchwinWin11App() {
         }
     }
 
+    var isWidgetVisible by remember { mutableStateOf(loadWidgetVisible(context)) }
+    var widgetOffset by remember { mutableStateOf(loadWidgetPosition(context)) }
+
+    // State File Explorer ala Windows 11
+    var isExplorerOpen by remember { mutableStateOf(false) }
+    var explorerOffset by remember { mutableStateOf(Pair(16f, 44f)) }
+    var currentDir by remember { mutableStateOf(resolveInitialExplorerDir(context)) }
+    var selectedFileName by remember { mutableStateOf<String?>(null) }
+
     var draggedPackage by remember { mutableStateOf<String?>(null) }
-    var isStartOpen by remember { mutableStateOf(true) }
+    var isStartOpen by remember { mutableStateOf(false) }
     var showAllAppsInStart by remember { mutableStateOf(false) }
     var showMoreRecommended by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     var currentTime by remember { mutableStateOf(formatNow("HH:mm")) }
-    var currentDate by remember { mutableStateOf(formatNow("dd/MM/yyyy")) }
+    var currentDate by remember { mutableStateOf(formatNow("EEEE, dd/MM/yyyy")) }
     var batteryLevel by remember { mutableStateOf(readBatteryPercent(context)) }
     var storageInfo by remember { mutableStateOf(readStorageInfo()) }
 
@@ -206,7 +222,7 @@ fun LaunchwinWin11App() {
     LaunchedEffect(Unit) {
         while (true) {
             currentTime = formatNow("HH:mm")
-            currentDate = formatNow("dd/MM/yyyy")
+            currentDate = formatNow("EEEE, dd/MM/yyyy")
             batteryLevel = readBatteryPercent(context)
             storageInfo = readStorageInfo()
             delay(15_000L)
@@ -235,6 +251,10 @@ fun LaunchwinWin11App() {
 
     val recommendedApps = remember(allApps) {
         allApps.drop(2).take(if (showMoreRecommended) 8 else 4)
+    }
+
+    val explorerEntries = remember(currentDir, isExplorerOpen) {
+        listDirectoryEntries(currentDir)
     }
 
     Box(
@@ -278,7 +298,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Area Desktop (maks. 8 ikon yang bisa digeser satu per satu)
+        // Area Desktop (maks. 8 ikon yang bisa digeser satu per satu + Widget Desktop)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -301,9 +321,109 @@ fun LaunchwinWin11App() {
                 )
             }
 
+            if (isWidgetVisible) {
+                Surface(
+                    color = Color(0xCC121826),
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .width(230.dp)
+                        .zIndex(12f)
+                        .offset {
+                            IntOffset(
+                                x = widgetOffset.first.roundToInt(),
+                                y = widgetOffset.second.roundToInt()
+                            )
+                        }
+                        .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(16.dp))
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragEnd = {
+                                    saveWidgetPosition(context, widgetOffset)
+                                },
+                                onDragCancel = {
+                                    saveWidgetPosition(context, widgetOffset)
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    widgetOffset = Pair(
+                                        widgetOffset.first + dragAmount.x,
+                                        widgetOffset.second + dragAmount.y
+                                    )
+                                }
+                            )
+                        }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = currentTime,
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "🔋 ${batteryLevel}%",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Text(
+                            text = currentDate,
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Storage",
+                                color = Color(0xFFE2E8F0),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = storageInfo.formattedSummary,
+                                color = Color(0xFF93C5FD),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(5.dp))
+
+                        LinearProgressIndicator(
+                            progress = { storageInfo.ratio },
+                            color = Color(0xFF38BDF8),
+                            trackColor = Color(0xFF334155),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
+                    }
+                }
+            }
+
             desktopApps.forEachIndexed { index, app ->
                 val defaultX = (index % 4) * 195f
-                val defaultY = (index / 4) * 230f + 12f
+                val defaultY = (index / 4) * 230f + 220f
                 val currentPos = iconOffsets[app.packageName] ?: Pair(defaultX, defaultY)
                 val isDraggingThis = draggedPackage == app.packageName
 
@@ -367,6 +487,255 @@ fun LaunchwinWin11App() {
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
                     )
+                }
+            }
+        }
+
+        // Jendela File Explorer ala Windows 11
+        if (isExplorerOpen) {
+            Surface(
+                color = Color(0xF81B202C),
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 20.dp,
+                modifier = Modifier
+                    .zIndex(35f)
+                    .offset {
+                        IntOffset(
+                            x = explorerOffset.first.roundToInt(),
+                            y = explorerOffset.second.roundToInt()
+                        )
+                    }
+                    .fillMaxWidth(0.95f)
+                    .fillMaxHeight(0.80f)
+                    .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(14.dp))
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Title Bar + Drag Handle
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF141822))
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    explorerOffset = Pair(
+                                        explorerOffset.first + dragAmount.x,
+                                        explorerOffset.second + dragAmount.y
+                                    )
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(text = "📁", fontSize = 13.sp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = currentDir.name.ifBlank { "File Explorer" },
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF262D3D))
+                                    .clickable {
+                                        currentDir.parentFile?.let { parent ->
+                                            if (parent.canRead()) {
+                                                currentDir = parent
+                                                selectedFileName = null
+                                            }
+                                        }
+                                    }
+                            ) {
+                                Text(text = "↑", color = Color.White, fontSize = 12.sp)
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF7F1D1D))
+                                    .clickable { isExplorerOpen = false }
+                            ) {
+                                Text(text = "✕", color = Color.White, fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    // Address Bar Path
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF1E2432))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = currentDir.absolutePath,
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    HorizontalDivider(color = Color(0x22FFFFFF))
+
+                    // Konten Utama: Sidebar Kiri + Grid Folder/File Kanan
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        // Sidebar Pinned & Drives
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .width(104.dp)
+                                .fillMaxHeight()
+                                .background(Color(0xFF161B26))
+                                .padding(8.dp)
+                        ) {
+                            Text(
+                                text = "Pinned",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            ExplorerNavItem(label = "Home") {
+                                currentDir = resolveInitialExplorerDir(context)
+                            }
+                            ExplorerNavItem(label = "Download") {
+                                val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                                if (dl != null && dl.exists() && dl.canRead()) currentDir = dl
+                            }
+                            ExplorerNavItem(label = "Documents") {
+                                val doc = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+                                if (doc != null && doc.exists() && doc.canRead()) currentDir = doc
+                            }
+                            ExplorerNavItem(label = "Pictures") {
+                                val pic = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+                                if (pic != null && pic.exists() && pic.canRead()) currentDir = pic
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Drives",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            ExplorerNavItem(label = "Storage (C:)") {
+                                @Suppress("DEPRECATION")
+                                val ext = Environment.getExternalStorageDirectory()
+                                if (ext != null && ext.canRead()) currentDir = ext
+                            }
+                        }
+
+                        // Grid Folder & File
+                        if (explorerEntries.isEmpty()) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    text = "Folder kosong atau akses penyimpanan terbatas.",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                contentPadding = PaddingValues(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            ) {
+                                items(explorerEntries, key = { it.absolutePath }) { entry ->
+                                    val isSelected = selectedFileName == entry.name
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (isSelected) Color(0xFF2563EB).copy(alpha = 0.35f)
+                                                else Color(0xFF222836)
+                                            )
+                                            .border(
+                                                width = if (isSelected) 1.dp else 0.dp,
+                                                color = if (isSelected) Color(0xFF60A5FA) else Color.Transparent,
+                                                shape = RoundedCornerShape(8.dp)
+                                            )
+                                            .clickable {
+                                                selectedFileName = entry.name
+                                                if (entry.isDirectory) {
+                                                    if (entry.canRead()) {
+                                                        currentDir = entry
+                                                    } else {
+                                                        statusMessage = "Tidak ada akses baca ke ${entry.name}"
+                                                    }
+                                                } else {
+                                                    openFileWithExternalApp(context, entry) { msg ->
+                                                        statusMessage = msg
+                                                    }
+                                                }
+                                            }
+                                            .padding(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (entry.isDirectory) "📂" else fileEmojiFor(entry.name),
+                                            fontSize = 24.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = entry.name,
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Status Bar Bawah Explorer
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF141822))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "${explorerEntries.size} items",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 10.sp
+                        )
+                        Text(
+                            text = selectedFileName ?: storageInfo.formattedSummary,
+                            color = Color(0xFF93C5FD),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -652,7 +1021,7 @@ fun LaunchwinWin11App() {
                                                     if (!iconOffsets.containsKey(app.packageName)) {
                                                         iconOffsets[app.packageName] = Pair(
                                                             (idx % 4) * 195f,
-                                                            (idx / 4) * 230f + 12f
+                                                            (idx / 4) * 230f + 220f
                                                         )
                                                     }
                                                     saveDesktopPackages(context, desktopPackages)
@@ -738,7 +1107,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Windows 11 Style
+        // Taskbar Windows 11 Style + Tombol Explorer & Widget
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -753,7 +1122,7 @@ fun LaunchwinWin11App() {
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -778,18 +1147,41 @@ fun LaunchwinWin11App() {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(34.dp)
+                        .height(34.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF1D2432))
-                        .clickable {
-                            isStartOpen = true
-                            showAllAppsInStart = true
-                        }
+                        .background(if (isExplorerOpen) Color(0xFF2563EB) else Color(0xFF1D2432))
+                        .clickable { isExplorerOpen = !isExplorerOpen }
+                        .padding(horizontal = 8.dp)
                 ) {
-                    Text(text = "🔍", fontSize = 13.sp)
+                    Text(
+                        text = "📁 Files",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
-                desktopApps.take(4).forEach { app ->
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isWidgetVisible) Color(0xFF0F766E) else Color(0xFF1D2432))
+                        .clickable {
+                            isWidgetVisible = !isWidgetVisible
+                            saveWidgetVisible(context, isWidgetVisible)
+                        }
+                        .padding(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = "Widget",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                desktopApps.take(2).forEach { app ->
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -815,7 +1207,7 @@ fun LaunchwinWin11App() {
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = currentTime,
@@ -824,13 +1216,101 @@ fun LaunchwinWin11App() {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = currentDate,
+                        text = formatNow("dd/MM/yyyy"),
                         color = Color(0xFFCBD5E1),
                         fontSize = 10.sp
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExplorerNavItem(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF202736))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = label,
+            color = Color(0xFFE2E8F0),
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private fun resolveInitialExplorerDir(context: Context): File {
+    return try {
+        val docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+        if (docs != null && docs.exists() && docs.canRead()) return docs
+        @Suppress("DEPRECATION")
+        val ext = Environment.getExternalStorageDirectory()
+        if (ext != null && ext.exists() && ext.canRead()) return ext
+        context.filesDir
+    } catch (_: Exception) {
+        context.filesDir
+    }
+}
+
+private fun listDirectoryEntries(dir: File): List<File> {
+    return try {
+        if (!dir.exists() || !dir.canRead()) return emptyList()
+        val children = dir.listFiles() ?: return emptyList()
+        children
+            .filter { !it.name.startsWith(".") }
+            .sortedWith(
+                compareBy<File> { !it.isDirectory }
+                    .thenBy { it.name.lowercase(Locale.getDefault()) }
+            )
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun fileEmojiFor(name: String): String {
+    val ext = name.substringAfterLast('.', "").lowercase(Locale.getDefault())
+    return when (ext) {
+        "png", "jpg", "jpeg", "webp" -> "🖼️"
+        "mp3", "wav", "ogg", "m4a" -> "🎵"
+        "mp4", "mkv", "avi" -> "🎬"
+        "pdf" -> "📕"
+        "txt", "md", "log", "json", "csv" -> "📄"
+        "zip", "rar", "7z" -> "🗜️"
+        "apk" -> "📦"
+        else -> "📄"
+    }
+}
+
+private fun openFileWithExternalApp(
+    context: Context,
+    file: File,
+    onMessage: (String) -> Unit
+) {
+    try {
+        val ext = MimeTypeMap.getFileExtensionFromUrl(file.name)?.lowercase(Locale.getDefault())
+            .orEmpty()
+            .ifBlank { file.extension.lowercase(Locale.getDefault()) }
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+        val uri: Uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        onMessage("Tidak ada aplikasi untuk membuka ${file.name}")
     }
 }
 
@@ -1144,6 +1624,49 @@ private fun formatNow(pattern: String): String {
         SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
     } catch (_: Exception) {
         ""
+    }
+}
+
+private fun loadWidgetVisible(context: Context): Boolean {
+    return try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_WIDGET_VISIBLE, true)
+    } catch (_: Exception) {
+        true
+    }
+}
+
+private fun saveWidgetVisible(context: Context, visible: Boolean) {
+    try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_WIDGET_VISIBLE, visible)
+            .apply()
+    } catch (_: Exception) {
+    }
+}
+
+private fun loadWidgetPosition(context: Context): Pair<Float, Float> {
+    return try {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_WIDGET_POS, "16|16")
+            .orEmpty()
+        val parts = raw.split("|")
+        val x = parts.getOrNull(0)?.toFloatOrNull() ?: 16f
+        val y = parts.getOrNull(1)?.toFloatOrNull() ?: 16f
+        Pair(x, y)
+    } catch (_: Exception) {
+        Pair(16f, 16f)
+    }
+}
+
+private fun saveWidgetPosition(context: Context, pos: Pair<Float, Float>) {
+    try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_WIDGET_POS, "${pos.first}|${pos.second}")
+            .apply()
+    } catch (_: Exception) {
     }
 }
 
