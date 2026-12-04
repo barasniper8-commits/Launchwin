@@ -105,7 +105,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs"
+private const val PREFS_NAME = "launchwin_win11_prefs_v3"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
 private const val KEY_WIDGET_VISIBLE = "widget_visible"
@@ -227,13 +227,13 @@ fun LaunchwinWin11App() {
     var widgetOffset by remember { mutableStateOf(loadWidgetPosition(context)) }
 
     var isExplorerOpen by remember { mutableStateOf(false) }
-    var explorerOffset by remember { mutableStateOf(Pair(10f, 30f)) }
+    var explorerOffset by remember { mutableStateOf(Pair(8f, 24f)) }
     var currentDir by remember { mutableStateOf(resolveInitialExplorerDir(context)) }
     var selectedFileName by remember { mutableStateOf<String?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
     var isSettingsOpen by remember { mutableStateOf(false) }
-    var settingsOffset by remember { mutableStateOf(Pair(10f, 28f)) }
+    var settingsOffset by remember { mutableStateOf(Pair(8f, 22f)) }
     var selectedSettingCategory by remember { mutableStateOf("System") }
     var settingSearchQuery by remember { mutableStateOf("") }
 
@@ -331,7 +331,7 @@ fun LaunchwinWin11App() {
     val pinnedAppsForStart = remember(allApps, desktopPackages.toList(), searchQuery) {
         val mapByPkg = allApps.associateBy { it.packageName }
         val base = desktopPackages.mapNotNull { mapByPkg[it] }
-        val list = if (base.isNotEmpty()) base else allApps.take(6)
+        val list = if (base.isNotEmpty()) base else allApps.take(8)
         if (searchQuery.isBlank()) list else list.filter { it.label.contains(searchQuery.trim(), ignoreCase = true) }
     }
 
@@ -357,10 +357,10 @@ fun LaunchwinWin11App() {
             .background(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF061021),
-                        Color(0xFF0C244A),
-                        Color(0xFF1A4FD8),
-                        Color(0xFF2563EB)
+                        Color(0xFF0A162E),
+                        Color(0xFF14366E),
+                        Color(0xFF2563EB),
+                        Color(0xFF38BDF8)
                     )
                 )
             )
@@ -373,7 +373,7 @@ fun LaunchwinWin11App() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x28050811))
+                    .background(Color(0x1E050811))
             )
         } else {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -396,7 +396,7 @@ fun LaunchwinWin11App() {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 66.dp)
+                .padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 64.dp)
                 .clickable(enabled = isStartOpen) {
                     isStartOpen = false
                 }
@@ -409,7 +409,7 @@ fun LaunchwinWin11App() {
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xAA090D16))
+                        .background(Color(0xBB090D16))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                         .zIndex(20f)
                 )
@@ -418,11 +418,11 @@ fun LaunchwinWin11App() {
             if (isWidgetVisible) {
                 GlassSurfaceBox(
                     shape = RoundedCornerShape(16.dp),
-                    glassColor = Color(0x4A111827),
-                    borderColor = Color(0x4DFFFFFF),
+                    glassColor = Color(0x52111827),
+                    borderColor = Color(0x55FFFFFF),
                     blurRadius = 20.dp,
                     modifier = Modifier
-                        .width(230.dp)
+                        .width(225.dp)
                         .zIndex(12f)
                         .offset {
                             IntOffset(
@@ -516,8 +516,8 @@ fun LaunchwinWin11App() {
             }
 
             desktopApps.forEachIndexed { index, app ->
-                val defaultX = (index % 4) * 195f
-                val defaultY = (index / 4) * 230f + 220f
+                val defaultX = (index % 4) * 205f
+                val defaultY = (index / 4) * 245f + 335f
                 val currentPos = iconOffsets[app.packageName] ?: Pair(defaultX, defaultY)
                 val isDraggingThis = draggedPackage == app.packageName
 
@@ -585,7 +585,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Jendela Settings Windows 11 Style (Sidebar kiri + Detail panel kanan + Toggle Widget)
+        // Jendela Settings Windows 11 Style
         if (isSettingsOpen) {
             val initials = savedUserName
                 .trim()
@@ -596,7 +596,7 @@ fun LaunchwinWin11App() {
                 .ifBlank { "LW" }
 
             Surface(
-                color = Color(0xFCF3F6FB),
+                color = Color(0xFCF4F7FC),
                 shape = RoundedCornerShape(14.dp),
                 shadowElevation = 24.dp,
                 modifier = Modifier
@@ -612,7 +612,6 @@ fun LaunchwinWin11App() {
                     .border(1.dp, Color(0xFFD0D7DE), RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Title Bar
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -647,7 +646,7 @@ fun LaunchwinWin11App() {
                                     .size(22.dp)
                                     .clip(RoundedCornerShape(5.dp))
                                     .clickable {
-                                        settingsOffset = Pair(10f, 28f)
+                                        settingsOffset = Pair(8f, 22f)
                                         statusMessage = "Posisi jendela Settings direset."
                                     }
                             ) {
@@ -667,10 +666,9 @@ fun LaunchwinWin11App() {
                     }
 
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        // Left Sidebar
                         Column(
                             modifier = Modifier
-                                .width(136.dp)
+                                .width(128.dp)
                                 .fillMaxHeight()
                                 .background(Color(0xFFEFF3F9))
                                 .padding(8.dp)
@@ -684,18 +682,18 @@ fun LaunchwinWin11App() {
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(32.dp)
                                         .clip(CircleShape)
                                         .background(Color(0xFF1D4ED8))
                                 ) {
                                     Text(
                                         text = initials,
                                         color = Color.White,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = savedUserName.ifBlank { "Arianto" },
                                     color = Color(0xFF111827),
@@ -777,26 +775,24 @@ fun LaunchwinWin11App() {
                             }
                         }
 
-                        // Right Detail Pane (mirip halaman Storage / Settings Windows 11)
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .background(Color(0xFFF9FAFB))
-                                .padding(12.dp)
+                                .padding(10.dp)
                         ) {
                             Text(
                                 text = "... > $selectedSettingCategory (${storageInfo.totalGbFormatted} GB)",
                                 color = Color(0xFF111827),
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                            // Kartu pengaturan Widget Desktop (tersedia di semua tab agar mudah diakses)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -815,7 +811,7 @@ fun LaunchwinWin11App() {
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "Tampilkan / sembunyikan widget jam, baterai & storage",
+                                        text = "Jam, baterai & storage",
                                         color = Color(0xFF6B7280),
                                         fontSize = 9.sp,
                                         maxLines = 1,
@@ -837,10 +833,10 @@ fun LaunchwinWin11App() {
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             LazyColumn(
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
@@ -849,7 +845,7 @@ fun LaunchwinWin11App() {
                                     StorageCategoryRow(
                                         icon = "💻",
                                         title = "System & reserved",
-                                        subtitle = "System files help Launchwin run properly",
+                                        subtitle = "System files help run properly",
                                         valueText = "${storageInfo.formatGb((storageInfo.totalBytes * 0.14f).toLong())} GB",
                                         progress = 0.28f
                                     )
@@ -858,7 +854,7 @@ fun LaunchwinWin11App() {
                                     StorageCategoryRow(
                                         icon = "📁",
                                         title = "Storage used",
-                                        subtitle = "Current internal storage allocation",
+                                        subtitle = "Internal storage allocation",
                                         valueText = storageInfo.formattedSummary,
                                         progress = storageInfo.ratio
                                     )
@@ -883,9 +879,11 @@ fun LaunchwinWin11App() {
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                             Text(
-                                                text = "Aktifkan akses penuh penyimpanan untuk File Explorer",
+                                                text = "Akses file untuk Explorer",
                                                 color = Color(0xFF6B7280),
-                                                fontSize = 9.sp
+                                                fontSize = 9.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Text(
@@ -907,7 +905,7 @@ fun LaunchwinWin11App() {
                                             .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
                                             .clickable {
                                                 iconOffsets.clear()
-                                                widgetOffset = Pair(16f, 16f)
+                                                widgetOffset = Pair(14f, 10f)
                                                 savePositions(context, iconOffsets)
                                                 saveWidgetPosition(context, widgetOffset)
                                                 statusMessage = "Posisi ikon & widget direset."
@@ -922,9 +920,11 @@ fun LaunchwinWin11App() {
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                             Text(
-                                                text = "Kembalikan posisi ikon desktop dan widget ke awal",
+                                                text = "Kembalikan posisi awal",
                                                 color = Color(0xFF6B7280),
-                                                fontSize = 9.sp
+                                                fontSize = 9.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Text(
@@ -942,7 +942,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Jendela File Explorer ala Windows 11 (dibuka dari tombol Files di Start Menu)
+        // Jendela File Explorer ala Windows 11
         if (isExplorerOpen) {
             Surface(
                 color = Color(0xFA181D28),
@@ -1256,14 +1256,14 @@ fun LaunchwinWin11App() {
         if (isStartOpen) {
             GlassSurfaceBox(
                 shape = RoundedCornerShape(16.dp),
-                glassColor = Color(0x59151A24),
-                borderColor = Color(0x4DFFFFFF),
+                glassColor = Color(0x52141923),
+                borderColor = Color(0x52FFFFFF),
                 blurRadius = 22.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(start = 10.dp, end = 10.dp, bottom = 62.dp)
+                    .padding(start = 10.dp, end = 10.dp, bottom = 60.dp)
                     .fillMaxWidth()
-                    .fillMaxHeight(0.76f)
+                    .fillMaxHeight(0.74f)
                     .zIndex(30f)
             ) {
                 Column(
@@ -1301,7 +1301,7 @@ fun LaunchwinWin11App() {
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .height(48.dp)
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -1416,7 +1416,7 @@ fun LaunchwinWin11App() {
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(175.dp)
+                                .height(170.dp)
                         ) {
                             items(pinnedAppsForStart, key = { "pin_${it.packageName}" }) { app ->
                                 Column(
@@ -1603,8 +1603,8 @@ fun LaunchwinWin11App() {
                                                     desktopPackages.add(app.packageName)
                                                     if (!iconOffsets.containsKey(app.packageName)) {
                                                         iconOffsets[app.packageName] = Pair(
-                                                            (idx % 4) * 195f,
-                                                            (idx / 4) * 230f + 220f
+                                                            (idx % 4) * 205f,
+                                                            (idx / 4) * 245f + 335f
                                                         )
                                                     }
                                                     saveDesktopPackages(context, desktopPackages)
@@ -1811,12 +1811,14 @@ private fun StorageCategoryRow(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Text(text = icon, fontSize = 14.sp)
                 Spacer(modifier = Modifier.width(8.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
                         color = Color(0xFF111827),
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = subtitle,
@@ -1827,6 +1829,7 @@ private fun StorageCategoryRow(
                     )
                 }
             }
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = valueText,
                 color = Color(0xFF1F2937),
@@ -2326,14 +2329,14 @@ private fun saveWidgetVisible(context: Context, visible: Boolean) {
 private fun loadWidgetPosition(context: Context): Pair<Float, Float> {
     return try {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_WIDGET_POS, "16|16")
+            .getString(KEY_WIDGET_POS, "14|10")
             .orEmpty()
         val parts = raw.split("|")
-        val x = parts.getOrNull(0)?.toFloatOrNull() ?: 16f
-        val y = parts.getOrNull(1)?.toFloatOrNull() ?: 16f
+        val x = parts.getOrNull(0)?.toFloatOrNull() ?: 14f
+        val y = parts.getOrNull(1)?.toFloatOrNull() ?: 10f
         Pair(x, y)
     } catch (_: Exception) {
-        Pair(16f, 16f)
+        Pair(14f, 10f)
     }
 }
 
