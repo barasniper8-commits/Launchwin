@@ -10,9 +10,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,11 +58,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -146,6 +153,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LaunchwinWin11App() {
     val context = LocalContext.current
+    val rootView = LocalView.current
     val allApps = remember { loadInstalledApps(context.packageManager, context.packageName) }
 
     var isLoggedIn by remember { mutableStateOf(isFirstLoginCompleted(context)) }
@@ -185,6 +193,10 @@ fun LaunchwinWin11App() {
     var isStartOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    // State kursor layar
+    var isCursorVisible by remember { mutableStateOf(true) }
+    var cursorOffset by remember { mutableStateOf(Offset(320f, 520f)) }
 
     var currentTime by remember { mutableStateOf(formatNow("HH:mm")) }
     var currentDate by remember { mutableStateOf(formatNow("dd/MM/yyyy")) }
@@ -244,6 +256,7 @@ fun LaunchwinWin11App() {
             )
         }
 
+        // Area Desktop (maksimal 8 ikon yang dapat digeser satu per satu)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -336,6 +349,7 @@ fun LaunchwinWin11App() {
             }
         }
 
+        // Start Menu Windows 11 Style
         if (isStartOpen) {
             Surface(
                 color = Color(0xF2141923),
@@ -555,6 +569,21 @@ fun LaunchwinWin11App() {
             }
         }
 
+        // Kursor Panah Windows di atas layar
+        if (isCursorVisible) {
+            WindowsCursorPointer(
+                modifier = Modifier
+                    .zIndex(50f)
+                    .offset {
+                        IntOffset(
+                            x = cursorOffset.x.roundToInt(),
+                            y = cursorOffset.y.roundToInt()
+                        )
+                    }
+            )
+        }
+
+        // Taskbar Windows 11 Style + Kontrol Kursor
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -564,7 +593,7 @@ fun LaunchwinWin11App() {
                 .height(56.dp)
                 .background(Color(0xE60B101B))
                 .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                .padding(horizontal = 10.dp)
+                .padding(horizontal = 8.dp)
                 .zIndex(40f)
         ) {
             Row(
@@ -573,33 +602,105 @@ fun LaunchwinWin11App() {
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (isStartOpen) Color(0xFF2563EB) else Color(0xFF172554))
                     .clickable { isStartOpen = !isStartOpen }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
-                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
+                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
+                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
-                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
+                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF60A5FA), RoundedCornerShape(1.5.dp)))
+                        Box(modifier = Modifier.size(6.dp).background(Color(0xFF38BDF8), RoundedCornerShape(1.5.dp)))
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "LAUNCHWIN",
+                    text = "START",
                     color = Color.White,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
 
+            // Trackpad geser kursor + tombol Klik + toggle kursor
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .width(86.dp)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1E293B))
+                        .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(8.dp))
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                isCursorVisible = true
+                                val maxX = (size.width * 4f).coerceAtLeast(300f)
+                                val maxY = (size.height * 18f).coerceAtLeast(600f)
+                                cursorOffset = Offset(
+                                    x = (cursorOffset.x + dragAmount.x * 1.4f).coerceIn(0f, maxX),
+                                    y = (cursorOffset.y + dragAmount.y * 1.4f).coerceIn(0f, maxY)
+                                )
+                            }
+                        }
+                ) {
+                    Text(
+                        text = "🖱️ Geser",
+                        color = Color(0xFFBAE6FD),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF2563EB))
+                        .clickable {
+                            isCursorVisible = true
+                            dispatchVirtualTap(rootView, cursorOffset.x, cursorOffset.y)
+                        }
+                        .padding(horizontal = 10.dp)
+                ) {
+                    Text(
+                        text = "Klik",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isCursorVisible) Color(0xFF0F766E) else Color(0xFF334155))
+                        .clickable { isCursorVisible = !isCursorVisible }
+                        .padding(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = if (isCursorVisible) "➤" else "✕",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // System Tray: Baterai, Jam & Tanggal
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable { isStartOpen = !isStartOpen }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = "${batteryLevel}%",
@@ -607,22 +708,53 @@ fun LaunchwinWin11App() {
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = currentTime,
                         color = Color.White,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = currentDate,
                         color = Color(0xFFCBD5E1),
-                        fontSize = 10.sp
+                        fontSize = 9.sp
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WindowsCursorPointer(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(28.dp)) {
+        val path = Path().apply {
+            moveTo(2f, 2f)
+            lineTo(22f, 15f)
+            lineTo(13f, 16.5f)
+            lineTo(18f, 25.5f)
+            lineTo(13.5f, 27.5f)
+            lineTo(8.5f, 18.5f)
+            lineTo(2f, 23f)
+            close()
+        }
+        drawPath(path = path, color = Color.White)
+        drawPath(path = path, color = Color.Black, style = Stroke(width = 2.2f))
+    }
+}
+
+private fun dispatchVirtualTap(targetView: android.view.View, x: Float, y: Float) {
+    try {
+        val now = SystemClock.uptimeMillis()
+        val downEvent = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+        val upEvent = MotionEvent.obtain(now, now + 45L, MotionEvent.ACTION_UP, x, y, 0)
+        targetView.dispatchTouchEvent(downEvent)
+        targetView.dispatchTouchEvent(upEvent)
+        downEvent.recycle()
+        upEvent.recycle()
+    } catch (_: Exception) {
     }
 }
 
