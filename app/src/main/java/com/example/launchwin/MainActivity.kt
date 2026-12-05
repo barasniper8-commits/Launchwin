@@ -132,8 +132,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v10"
-private const val KEY_DESKTOP_CLEARED = "desktop_cleared"
+private const val PREFS_NAME = "launchwin_win11_prefs_v11"
+private const val KEY_DESKTOP_INITIALIZED = "desktop_initialized"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
 private const val KEY_WIDGET_VISIBLE = "widget_visible"
@@ -269,15 +269,15 @@ fun LaunchwinWin11App() {
         return
     }
 
-    val iconOffsets = remember {
-        mutableStateMapOf<String, Pair<Float, Float>>().apply {
-            clearDesktopAppsState(context)
+    val desktopPackages = remember {
+        mutableStateListOf<String>().apply {
+            addAll(loadSavedDesktopPackages(context).take(MAX_DESKTOP_APPS))
         }
     }
 
-    val desktopPackages = remember {
-        mutableStateListOf<String>().apply {
-            clear()
+    val iconOffsets = remember {
+        mutableStateMapOf<String, Pair<Float, Float>>().apply {
+            putAll(loadSavedPositions(context))
         }
     }
 
@@ -500,7 +500,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Area Desktop (bersih dari ikon aplikasi; bisa sematkan ulang lewat long-press di Start Menu)
+        // Area Desktop (ikon tersimpan aman saat login kembali; sematkan lewat long-press di Start Menu)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -3051,11 +3051,47 @@ private fun verifyLockNumber(context: Context, enteredNumber: String): Boolean {
     }
 }
 
+private fun loadSavedDesktopPackages(context: Context): List<String> {
+    return try {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_DESKTOP_INITIALIZED, false)) {
+            prefs.edit()
+                .putBoolean(KEY_DESKTOP_INITIALIZED, true)
+                .putString(KEY_DESKTOP_PKGS, "")
+                .putString(KEY_DESKTOP_POSITIONS, "")
+                .apply()
+            return emptyList()
+        }
+        val raw = prefs.getString(KEY_DESKTOP_PKGS, "").orEmpty()
+        if (raw.isBlank()) emptyList() else raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun loadSavedPositions(context: Context): Map<String, Pair<Float, Float>> {
+    return try {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_DESKTOP_POSITIONS, "").orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        raw.split(";").mapNotNull { entry ->
+            val parts = entry.split("|")
+            if (parts.size != 3) return@mapNotNull null
+            val pkg = parts[0].trim()
+            val x = parts[1].toFloatOrNull() ?: return@mapNotNull null
+            val y = parts[2].toFloatOrNull() ?: return@mapNotNull null
+            pkg to Pair(x, y)
+        }.toMap()
+    } catch (_: Exception) {
+        emptyMap()
+    }
+}
+
 private fun clearDesktopAppsState(context: Context) {
     try {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean(KEY_DESKTOP_CLEARED, true)
+            .putBoolean(KEY_DESKTOP_INITIALIZED, true)
             .putString(KEY_DESKTOP_PKGS, "")
             .putString(KEY_DESKTOP_POSITIONS, "")
             .apply()
@@ -3067,7 +3103,7 @@ private fun saveDesktopPackages(context: Context, packages: List<String>) {
     try {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
-            .putBoolean(KEY_DESKTOP_CLEARED, packages.isEmpty())
+            .putBoolean(KEY_DESKTOP_INITIALIZED, true)
             .putString(KEY_DESKTOP_PKGS, packages.take(MAX_DESKTOP_APPS).joinToString(","))
             .apply()
     } catch (_: Exception) {
