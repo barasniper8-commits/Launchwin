@@ -38,6 +38,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -100,6 +101,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.TextStyle
@@ -132,12 +134,14 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v11"
+private const val PREFS_NAME = "launchwin_win11_prefs_v12"
 private const val KEY_DESKTOP_INITIALIZED = "desktop_initialized"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
-private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
+private const val KEY_DESKTOP_POSITIONS_PORTRAIT = "desktop_positions_portrait"
+private const val KEY_DESKTOP_POSITIONS_LANDSCAPE = "desktop_positions_landscape"
 private const val KEY_WIDGET_VISIBLE = "widget_visible"
-private const val KEY_WIDGET_POS = "widget_pos"
+private const val KEY_WIDGET_POS_PORTRAIT = "widget_pos_portrait"
+private const val KEY_WIDGET_POS_LANDSCAPE = "widget_pos_landscape"
 private const val KEY_LOCK_CREATED = "lock_number_created"
 private const val KEY_LOCK_NUMBER_HASH = "lock_number_hash"
 private const val KEY_USER_NAME = "user_name"
@@ -223,6 +227,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LaunchwinWin11App() {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val focusManager = LocalFocusManager.current
     val searchFocusRequester = remember { FocusRequester() }
@@ -275,16 +280,23 @@ fun LaunchwinWin11App() {
         }
     }
 
-    val iconOffsets = remember {
+    val portraitOffsets = remember {
         mutableStateMapOf<String, Pair<Float, Float>>().apply {
-            putAll(loadSavedPositions(context))
+            putAll(loadSavedPositions(context, isLandscape = false))
+        }
+    }
+
+    val landscapeOffsets = remember {
+        mutableStateMapOf<String, Pair<Float, Float>>().apply {
+            putAll(loadSavedPositions(context, isLandscape = true))
         }
     }
 
     val openApps = remember { mutableStateListOf<InstalledAppItem>() }
 
     var isWidgetVisible by remember { mutableStateOf(loadWidgetVisible(context)) }
-    var widgetOffset by remember { mutableStateOf(loadWidgetPosition(context)) }
+    var portraitWidgetOffset by remember { mutableStateOf<Pair<Float, Float>?>(loadWidgetPosition(context, isLandscape = false)) }
+    var landscapeWidgetOffset by remember { mutableStateOf<Pair<Float, Float>?>(loadWidgetPosition(context, isLandscape = true)) }
 
     var isExplorerOpen by remember { mutableStateOf(false) }
     var explorerOffset by remember { mutableStateOf(Pair(8f, 24f)) }
@@ -500,8 +512,8 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Area Desktop (ikon tersimpan aman saat login kembali; sematkan lewat long-press di Start Menu)
-        Box(
+        // Area Desktop Responsif (Portrait seperti Gambar 1, Landscape seperti Gambar 2)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 54.dp)
@@ -510,6 +522,73 @@ fun LaunchwinWin11App() {
                     focusManager.clearFocus()
                 }
         ) {
+            val isLandscape = maxWidth > maxHeight
+            val areaWidthPx = with(density) { maxWidth.toPx() }
+            val areaHeightPx = with(density) { maxHeight.toPx() }
+            val widgetWidthPx = with(density) { 232.dp.toPx() }
+            val widgetHeightPx = with(density) { 126.dp.toPx() }
+            val iconItemWidthPx = with(density) { 74.dp.toPx() }
+            val iconItemHeightPx = with(density) { 82.dp.toPx() }
+
+            val defaultWidgetPos = if (isLandscape) {
+                Pair(
+                    with(density) { 14.dp.toPx() },
+                    with(density) { 12.dp.toPx() }
+                )
+            } else {
+                Pair(
+                    with(density) { 10.dp.toPx() },
+                    (areaHeightPx - widgetHeightPx - with(density) { 12.dp.toPx() }).coerceAtLeast(0f)
+                )
+            }
+
+            val activeWidgetPos = if (isLandscape) {
+                landscapeWidgetOffset ?: defaultWidgetPos
+            } else {
+                portraitWidgetOffset ?: defaultWidgetPos
+            }
+
+            val activeOffsets = if (isLandscape) landscapeOffsets else portraitOffsets
+
+            fun defaultAppPos(index: Int): Pair<Float, Float> {
+                return if (isLandscape) {
+                    val colGap = with(density) { 12.dp.toPx() }
+                    val rowGap = with(density) { 12.dp.toPx() }
+                    val cols = ((areaWidthPx - with(density) { 16.dp.toPx() }) / (iconItemWidthPx + colGap))
+                        .toInt()
+                        .coerceAtLeast(4)
+                    val startY = if (isWidgetVisible) {
+                        activeWidgetPos.second + widgetHeightPx + with(density) { 16.dp.toPx() }
+                    } else {
+                        with(density) { 12.dp.toPx() }
+                    }
+                    val col = index % cols
+                    val row = index / cols
+                    val x = with(density) { 14.dp.toPx() } + col * (iconItemWidthPx + colGap)
+                    val y = startY + row * (iconItemHeightPx + rowGap)
+                    Pair(x, y)
+                } else {
+                    val colGap = with(density) { 12.dp.toPx() }
+                    val rowGap = with(density) { 12.dp.toPx() }
+                    val cols = ((areaWidthPx - with(density) { 16.dp.toPx() }) / (iconItemWidthPx + colGap))
+                        .toInt()
+                        .coerceAtLeast(3)
+                    val widgetTopLimit = if (isWidgetVisible) {
+                        activeWidgetPos.second - with(density) { 16.dp.toPx() }
+                    } else {
+                        areaHeightPx - with(density) { 16.dp.toPx() }
+                    }
+                    val totalRows = ((desktopApps.size.coerceAtLeast(1) - 1) / cols) + 1
+                    val stackHeight = totalRows * (iconItemHeightPx + rowGap)
+                    val startY = (widgetTopLimit - stackHeight).coerceAtLeast(with(density) { 12.dp.toPx() })
+                    val col = index % cols
+                    val row = index / cols
+                    val x = with(density) { 10.dp.toPx() } + col * (iconItemWidthPx + colGap)
+                    val y = startY + row * (iconItemHeightPx + rowGap)
+                    Pair(x, y)
+                }
+            }
+
             if (statusMessage != null) {
                 Text(
                     text = statusMessage.orEmpty(),
@@ -527,31 +606,49 @@ fun LaunchwinWin11App() {
             if (isWidgetVisible) {
                 Box(
                     modifier = Modifier
-                        .width(225.dp)
+                        .width(232.dp)
                         .zIndex(12f)
                         .offset {
                             IntOffset(
-                                x = widgetOffset.first.roundToInt(),
-                                y = widgetOffset.second.roundToInt()
+                                x = activeWidgetPos.first.roundToInt(),
+                                y = activeWidgetPos.second.roundToInt()
                             )
                         }
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0x66111827))
                         .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(16.dp))
-                        .pointerInput(Unit) {
+                        .pointerInput(isLandscape, activeWidgetPos) {
                             detectDragGestures(
                                 onDragEnd = {
-                                    saveWidgetPosition(context, widgetOffset)
+                                    if (isLandscape) {
+                                        landscapeWidgetOffset?.let { saveWidgetPosition(context, true, it) }
+                                    } else {
+                                        portraitWidgetOffset?.let { saveWidgetPosition(context, false, it) }
+                                    }
                                 },
                                 onDragCancel = {
-                                    saveWidgetPosition(context, widgetOffset)
+                                    if (isLandscape) {
+                                        landscapeWidgetOffset?.let { saveWidgetPosition(context, true, it) }
+                                    } else {
+                                        portraitWidgetOffset?.let { saveWidgetPosition(context, false, it) }
+                                    }
                                 },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
-                                    widgetOffset = Pair(
-                                        widgetOffset.first + dragAmount.x,
-                                        widgetOffset.second + dragAmount.y
+                                    val current = if (isLandscape) {
+                                        landscapeWidgetOffset ?: activeWidgetPos
+                                    } else {
+                                        portraitWidgetOffset ?: activeWidgetPos
+                                    }
+                                    val updated = Pair(
+                                        current.first + dragAmount.x,
+                                        current.second + dragAmount.y
                                     )
+                                    if (isLandscape) {
+                                        landscapeWidgetOffset = updated
+                                    } else {
+                                        portraitWidgetOffset = updated
+                                    }
                                 }
                             )
                         }
@@ -624,9 +721,8 @@ fun LaunchwinWin11App() {
             }
 
             desktopApps.forEachIndexed { index, app ->
-                val defaultX = (index % 4) * 205f
-                val defaultY = (index / 4) * 245f + 335f
-                val currentPos = iconOffsets[app.packageName] ?: Pair(defaultX, defaultY)
+                val fallbackPos = defaultAppPos(index)
+                val currentPos = activeOffsets[app.packageName] ?: fallbackPos
                 val isDraggingThis = draggedPackage == app.packageName
 
                 Column(
@@ -642,23 +738,23 @@ fun LaunchwinWin11App() {
                         }
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (isDraggingThis) Color(0x661E3A8A) else Color.Transparent)
-                        .pointerInput(app.packageName) {
+                        .pointerInput(app.packageName, isLandscape) {
                             detectDragGestures(
                                 onDragStart = {
                                     draggedPackage = app.packageName
                                 },
                                 onDragEnd = {
                                     draggedPackage = null
-                                    savePositions(context, iconOffsets)
+                                    savePositions(context, isLandscape, activeOffsets)
                                 },
                                 onDragCancel = {
                                     draggedPackage = null
-                                    savePositions(context, iconOffsets)
+                                    savePositions(context, isLandscape, activeOffsets)
                                 },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
-                                    val latest = iconOffsets[app.packageName] ?: currentPos
-                                    iconOffsets[app.packageName] = Pair(
+                                    val latest = activeOffsets[app.packageName] ?: currentPos
+                                    activeOffsets[app.packageName] = Pair(
                                         latest.first + dragAmount.x,
                                         latest.second + dragAmount.y
                                     )
@@ -671,9 +767,11 @@ fun LaunchwinWin11App() {
                             },
                             onLongClick = {
                                 desktopPackages.remove(app.packageName)
-                                iconOffsets.remove(app.packageName)
+                                portraitOffsets.remove(app.packageName)
+                                landscapeOffsets.remove(app.packageName)
                                 saveDesktopPackages(context, desktopPackages)
-                                savePositions(context, iconOffsets)
+                                savePositions(context, false, portraitOffsets)
+                                savePositions(context, true, landscapeOffsets)
                                 statusMessage = "Dilepas dari desktop: ${app.label}"
                             }
                         )
@@ -1022,11 +1120,12 @@ fun LaunchwinWin11App() {
                                             .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
                                             .clickable {
                                                 desktopPackages.clear()
-                                                iconOffsets.clear()
-                                                widgetOffset = Pair(14f, 10f)
+                                                portraitOffsets.clear()
+                                                landscapeOffsets.clear()
+                                                portraitWidgetOffset = null
+                                                landscapeWidgetOffset = null
                                                 clearDesktopAppsState(context)
-                                                saveWidgetPosition(context, widgetOffset)
-                                                statusMessage = "Desktop dibersihkan & widget direset."
+                                                statusMessage = "Desktop dibersihkan & tata letak direset."
                                             }
                                             .padding(10.dp)
                                     ) {
@@ -1537,16 +1636,8 @@ fun LaunchwinWin11App() {
                                                 if (!desktopPackages.contains(app.packageName) &&
                                                     desktopPackages.size < MAX_DESKTOP_APPS
                                                 ) {
-                                                    val idx = desktopPackages.size
                                                     desktopPackages.add(app.packageName)
-                                                    if (!iconOffsets.containsKey(app.packageName)) {
-                                                        iconOffsets[app.packageName] = Pair(
-                                                            (idx % 4) * 205f,
-                                                            (idx / 4) * 245f + 335f
-                                                        )
-                                                    }
                                                     saveDesktopPackages(context, desktopPackages)
-                                                    savePositions(context, iconOffsets)
                                                     statusMessage = "Disematkan ke desktop: ${app.label}"
                                                 }
                                             }
@@ -2973,25 +3064,27 @@ private fun saveWidgetVisible(context: Context, visible: Boolean) {
     }
 }
 
-private fun loadWidgetPosition(context: Context): Pair<Float, Float> {
+private fun loadWidgetPosition(context: Context, isLandscape: Boolean): Pair<Float, Float>? {
     return try {
+        val key = if (isLandscape) KEY_WIDGET_POS_LANDSCAPE else KEY_WIDGET_POS_PORTRAIT
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_WIDGET_POS, "14|10")
-            .orEmpty()
+            .getString(key, null)
+            ?: return null
         val parts = raw.split("|")
-        val x = parts.getOrNull(0)?.toFloatOrNull() ?: 14f
-        val y = parts.getOrNull(1)?.toFloatOrNull() ?: 10f
+        val x = parts.getOrNull(0)?.toFloatOrNull() ?: return null
+        val y = parts.getOrNull(1)?.toFloatOrNull() ?: return null
         Pair(x, y)
     } catch (_: Exception) {
-        Pair(14f, 10f)
+        null
     }
 }
 
-private fun saveWidgetPosition(context: Context, pos: Pair<Float, Float>) {
+private fun saveWidgetPosition(context: Context, isLandscape: Boolean, pos: Pair<Float, Float>) {
     try {
+        val key = if (isLandscape) KEY_WIDGET_POS_LANDSCAPE else KEY_WIDGET_POS_PORTRAIT
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_WIDGET_POS, "${pos.first}|${pos.second}")
+            .putString(key, "${pos.first}|${pos.second}")
             .apply()
     } catch (_: Exception) {
     }
@@ -3058,7 +3151,8 @@ private fun loadSavedDesktopPackages(context: Context): List<String> {
             prefs.edit()
                 .putBoolean(KEY_DESKTOP_INITIALIZED, true)
                 .putString(KEY_DESKTOP_PKGS, "")
-                .putString(KEY_DESKTOP_POSITIONS, "")
+                .putString(KEY_DESKTOP_POSITIONS_PORTRAIT, "")
+                .putString(KEY_DESKTOP_POSITIONS_LANDSCAPE, "")
                 .apply()
             return emptyList()
         }
@@ -3069,10 +3163,11 @@ private fun loadSavedDesktopPackages(context: Context): List<String> {
     }
 }
 
-private fun loadSavedPositions(context: Context): Map<String, Pair<Float, Float>> {
+private fun loadSavedPositions(context: Context, isLandscape: Boolean): Map<String, Pair<Float, Float>> {
     return try {
+        val key = if (isLandscape) KEY_DESKTOP_POSITIONS_LANDSCAPE else KEY_DESKTOP_POSITIONS_PORTRAIT
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_DESKTOP_POSITIONS, "").orEmpty()
+        val raw = prefs.getString(key, "").orEmpty()
         if (raw.isBlank()) return emptyMap()
         raw.split(";").mapNotNull { entry ->
             val parts = entry.split("|")
@@ -3093,7 +3188,10 @@ private fun clearDesktopAppsState(context: Context) {
             .edit()
             .putBoolean(KEY_DESKTOP_INITIALIZED, true)
             .putString(KEY_DESKTOP_PKGS, "")
-            .putString(KEY_DESKTOP_POSITIONS, "")
+            .putString(KEY_DESKTOP_POSITIONS_PORTRAIT, "")
+            .putString(KEY_DESKTOP_POSITIONS_LANDSCAPE, "")
+            .remove(KEY_WIDGET_POS_PORTRAIT)
+            .remove(KEY_WIDGET_POS_LANDSCAPE)
             .apply()
     } catch (_: Exception) {
     }
@@ -3110,13 +3208,14 @@ private fun saveDesktopPackages(context: Context, packages: List<String>) {
     }
 }
 
-private fun savePositions(context: Context, positions: Map<String, Pair<Float, Float>>) {
+private fun savePositions(context: Context, isLandscape: Boolean, positions: Map<String, Pair<Float, Float>>) {
     try {
+        val key = if (isLandscape) KEY_DESKTOP_POSITIONS_LANDSCAPE else KEY_DESKTOP_POSITIONS_PORTRAIT
         val serialized = positions.entries.joinToString(";") { (pkg, xy) ->
             "$pkg|${xy.first}|${xy.second}"
         }
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_DESKTOP_POSITIONS, serialized).apply()
+        prefs.edit().putString(key, serialized).apply()
     } catch (_: Exception) {
     }
 }
