@@ -139,7 +139,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v14"
+private const val PREFS_NAME = "launchwin_win11_prefs_v15"
 private const val KEY_DESKTOP_INITIALIZED = "desktop_initialized"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS_PORTRAIT = "desktop_positions_portrait"
@@ -147,6 +147,9 @@ private const val KEY_DESKTOP_POSITIONS_LANDSCAPE = "desktop_positions_landscape
 private const val KEY_WIDGET_VISIBLE = "widget_visible"
 private const val KEY_WIDGET_POS_PORTRAIT = "widget_pos_portrait"
 private const val KEY_WIDGET_POS_LANDSCAPE = "widget_pos_landscape"
+private const val KEY_ADDED_WIDGETS = "added_widget_types"
+private const val KEY_WIDGET_CARD_POS_PORTRAIT = "widget_card_pos_portrait"
+private const val KEY_WIDGET_CARD_POS_LANDSCAPE = "widget_card_pos_landscape"
 private const val KEY_LOCK_CREATED = "lock_number_created"
 private const val KEY_LOCK_NUMBER_HASH = "lock_number_hash"
 private const val KEY_USER_NAME = "user_name"
@@ -167,6 +170,18 @@ private val SETTINGS_CATEGORIES = listOf(
     "Time & language",
     "Gaming"
 )
+
+enum class CustomWidgetType(
+    val id: String,
+    val title: String,
+    val subtitle: String
+) {
+    WEATHER("weather", "Weather Card", "Suhu, angin & kelembapan"),
+    STOCKS("stocks", "Stocks Card", "Ringkasan indeks & perubahan"),
+    WORKOUT("workout", "Workout Card", "Kalori, langkah & jarak"),
+    SWITCHES("switches", "Switches Card", "Kontrol cepat perangkat"),
+    CHECKLIST("checklist", "Checklist Card", "Daftar tugas singkat")
+}
 
 data class InstalledAppItem(
     val label: String,
@@ -329,6 +344,28 @@ fun LaunchwinWin11App() {
         }
     }
 
+    val addedWidgets = remember {
+        mutableStateListOf<CustomWidgetType>().apply {
+            addAll(loadSavedCustomWidgets(context))
+        }
+    }
+
+    val portraitWidgetCardOffsets = remember {
+        mutableStateMapOf<String, Pair<Float, Float>>().apply {
+            putAll(loadSavedWidgetCardPositions(context, isLandscape = false))
+        }
+    }
+
+    val landscapeWidgetCardOffsets = remember {
+        mutableStateMapOf<String, Pair<Float, Float>>().apply {
+            putAll(loadSavedWidgetCardPositions(context, isLandscape = true))
+        }
+    }
+
+    var switchLightOn by remember { mutableStateOf(true) }
+    var switchFanOn by remember { mutableStateOf(false) }
+    val checkedNotes = remember { mutableStateMapOf("task1" to true, "task2" to false, "task3" to false) }
+
     val openApps = remember { mutableStateListOf<InstalledAppItem>() }
 
     var isWidgetVisible by remember { mutableStateOf(loadWidgetVisible(context)) }
@@ -347,6 +384,7 @@ fun LaunchwinWin11App() {
     var settingSearchQuery by remember { mutableStateOf("") }
 
     var draggedPackage by remember { mutableStateOf<String?>(null) }
+    var draggedWidgetId by remember { mutableStateOf<String?>(null) }
     var isStartOpen by remember { mutableStateOf(false) }
     var compactStartList by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -357,6 +395,26 @@ fun LaunchwinWin11App() {
     var currentFullDate by remember { mutableStateOf(formatNow("EEEE, dd/MM/yyyy")) }
     var batteryLevel by remember { mutableStateOf(readBatteryPercent(context)) }
     var storageInfo by remember { mutableStateOf(readStorageInfo()) }
+
+    val addCustomWidgetOneByOne: (CustomWidgetType) -> Unit = { type ->
+        if (!addedWidgets.contains(type)) {
+            addedWidgets.add(type)
+            saveCustomWidgets(context, addedWidgets)
+            statusMessage = "Widget ${type.title} ditambahkan. Tahan tekan untuk menghapus."
+        } else {
+            statusMessage = "${type.title} sudah ada di desktop."
+        }
+    }
+
+    val removeCustomWidgetByLongPress: (CustomWidgetType) -> Unit = { type ->
+        addedWidgets.remove(type)
+        portraitWidgetCardOffsets.remove(type.id)
+        landscapeWidgetCardOffsets.remove(type.id)
+        saveCustomWidgets(context, addedWidgets)
+        saveWidgetCardPositions(context, false, portraitWidgetCardOffsets)
+        saveWidgetCardPositions(context, true, landscapeWidgetCardOffsets)
+        statusMessage = "Widget dihapus: ${type.title}"
+    }
 
     val markAppAsOpened: (InstalledAppItem) -> Unit = { item ->
         val existingIndex = openApps.indexOfFirst { it.packageName == item.packageName }
@@ -531,7 +589,7 @@ fun LaunchwinWin11App() {
                 .background(Color(0x1E050811))
         )
 
-        // Area Desktop Responsif (Portrait seperti Gambar 1, Landscape seperti Gambar 2)
+        // Area Desktop Responsif
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -567,6 +625,7 @@ fun LaunchwinWin11App() {
             }
 
             val activeOffsets = if (isLandscape) landscapeOffsets else portraitOffsets
+            val activeWidgetCardOffsets = if (isLandscape) landscapeWidgetCardOffsets else portraitWidgetCardOffsets
 
             fun defaultAppPos(index: Int): Pair<Float, Float> {
                 return if (isLandscape) {
@@ -605,6 +664,12 @@ fun LaunchwinWin11App() {
                     val y = startY + row * (iconItemHeightPx + rowGap)
                     Pair(x, y)
                 }
+            }
+
+            fun defaultCustomWidgetPos(index: Int): Pair<Float, Float> {
+                val x = with(density) { 14.dp.toPx() } + ((index % 2) * 18.dp.toPx())
+                val y = with(density) { 18.dp.toPx() } + (index * 116.dp.toPx())
+                return Pair(x, y)
             }
 
             if (statusMessage != null) {
@@ -735,6 +800,68 @@ fun LaunchwinWin11App() {
                                 .clip(RoundedCornerShape(4.dp))
                         )
                     }
+                }
+            }
+
+            // Widget Kartu Gaya Referensi (Bisa Digeser, Tanpa Tombol X, Tahan Tekan untuk Hapus)
+            addedWidgets.forEachIndexed { idx, widgetType ->
+                val cardPos = activeWidgetCardOffsets[widgetType.id] ?: defaultCustomWidgetPos(idx)
+                val isDraggingCard = draggedWidgetId == widgetType.id
+
+                Box(
+                    modifier = Modifier
+                        .width(226.dp)
+                        .zIndex(if (isDraggingCard) 18f else 13f)
+                        .offset {
+                            IntOffset(
+                                x = cardPos.first.roundToInt(),
+                                y = cardPos.second.roundToInt()
+                            )
+                        }
+                        .pointerInput(widgetType.id, isLandscape) {
+                            detectDragGestures(
+                                onDragStart = { draggedWidgetId = widgetType.id },
+                                onDragEnd = {
+                                    draggedWidgetId = null
+                                    saveWidgetCardPositions(context, isLandscape, activeWidgetCardOffsets)
+                                },
+                                onDragCancel = {
+                                    draggedWidgetId = null
+                                    saveWidgetCardPositions(context, isLandscape, activeWidgetCardOffsets)
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val latest = activeWidgetCardOffsets[widgetType.id] ?: cardPos
+                                    activeWidgetCardOffsets[widgetType.id] = Pair(
+                                        latest.first + dragAmount.x,
+                                        latest.second + dragAmount.y
+                                    )
+                                }
+                            )
+                        }
+                        .combinedClickable(
+                            onClick = {
+                                if (widgetType == CustomWidgetType.SWITCHES) {
+                                    switchLightOn = !switchLightOn
+                                } else if (widgetType == CustomWidgetType.CHECKLIST) {
+                                    val firstKey = "task2"
+                                    checkedNotes[firstKey] = !(checkedNotes[firstKey] ?: false)
+                                }
+                            },
+                            onLongClick = {
+                                removeCustomWidgetByLongPress(widgetType)
+                            }
+                        )
+                ) {
+                    ReferenceStyleWidgetCard(
+                        type = widgetType,
+                        batteryPercent = batteryLevel,
+                        switchLightOn = switchLightOn,
+                        switchFanOn = switchFanOn,
+                        onToggleFan = { switchFanOn = !switchFanOn },
+                        checkedNotes = checkedNotes,
+                        onToggleNote = { key -> checkedNotes[key] = !(checkedNotes[key] ?: false) }
+                    )
                 }
             }
 
@@ -1146,12 +1273,75 @@ fun LaunchwinWin11App() {
 
                             Spacer(modifier = Modifier.height(8.dp))
 
+                            // Bagian Tambah Widget Gaya Referensi Satu per Satu (Tahan Tekan di Desktop untuk Hapus)
+                            Text(
+                                text = "Tambah Widget (Tahan tekan di desktop untuk hapus)",
+                                color = Color(0xFF111827),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
                             ) {
+                                items(CustomWidgetType.entries) { wType ->
+                                    val isAlreadyAdded = addedWidgets.contains(wType)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.White)
+                                            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = wType.title,
+                                                color = Color(0xFF111827),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = wType.subtitle,
+                                                color = Color(0xFF6B7280),
+                                                fontSize = 9.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(
+                                                    if (isAlreadyAdded) Color(0xFFE5E7EB) else Color(0xFF2563EB)
+                                                )
+                                                .clickable {
+                                                    addCustomWidgetOneByOne(wType)
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isAlreadyAdded) "Terpasang" else "+ Tambah",
+                                                color = if (isAlreadyAdded) Color(0xFF4B5563) else Color.White,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+
                                 item {
                                     StorageCategoryRow(
                                         icon = "💻",
@@ -1218,9 +1408,15 @@ fun LaunchwinWin11App() {
                                                 desktopPackages.clear()
                                                 portraitOffsets.clear()
                                                 landscapeOffsets.clear()
+                                                addedWidgets.clear()
+                                                portraitWidgetCardOffsets.clear()
+                                                landscapeWidgetCardOffsets.clear()
                                                 portraitWidgetOffset = null
                                                 landscapeWidgetOffset = null
                                                 clearDesktopAppsState(context)
+                                                saveCustomWidgets(context, addedWidgets)
+                                                saveWidgetCardPositions(context, false, portraitWidgetCardOffsets)
+                                                saveWidgetCardPositions(context, true, landscapeWidgetCardOffsets)
                                                 statusMessage = "Desktop dibersihkan & tata letak direset."
                                             }
                                             .padding(10.dp)
@@ -1233,7 +1429,7 @@ fun LaunchwinWin11App() {
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                             Text(
-                                                text = "Hapus semua ikon di desktop",
+                                                text = "Hapus semua ikon & widget di desktop",
                                                 color = Color(0xFF6B7280),
                                                 fontSize = 9.sp,
                                                 maxLines = 1,
@@ -1575,7 +1771,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Start Menu Tata Letak Mirip Gambar Referensi (Left Rail + Middle App List + Right Live Tiles)
+        // Start Menu Tata Letak Mirip Gambar Referensi
         if (isStartOpen) {
             Row(
                 modifier = Modifier
@@ -1587,7 +1783,6 @@ fun LaunchwinWin11App() {
                     .border(width = 1.dp, color = Color(0xFF343B46))
                     .zIndex(30f)
             ) {
-                // 1. Rail Ikon Vertikal di Kiri
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween,
@@ -1699,7 +1894,6 @@ fun LaunchwinWin11App() {
                     }
                 }
 
-                // 2. Kolom Daftar Aplikasi Tengah (Recently added + Huruf/Kelompok)
                 LazyColumn(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1762,7 +1956,6 @@ fun LaunchwinWin11App() {
                     }
                 }
 
-                // 3. Panel Kanan Live Tiles (Productivity & Explore)
                 LazyColumn(
                     contentPadding = PaddingValues(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1877,7 +2070,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Bawah Mirip Referensi + Kolom Pencarian Aktif + Aplikasi Terbuka + Tray Kanan Bawah
+        // Taskbar Bawah
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1896,7 +2089,6 @@ fun LaunchwinWin11App() {
                     .weight(1f)
                     .horizontalScroll(rememberScrollState())
             ) {
-                // Tombol Start
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -1919,7 +2111,6 @@ fun LaunchwinWin11App() {
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                // Kolom "Type here to search" Aktif (Bisa Diklik & Diketik)
                 BasicTextField(
                     value = searchQuery,
                     onValueChange = { typed ->
@@ -2001,7 +2192,6 @@ fun LaunchwinWin11App() {
                         }
                 )
 
-                // Aplikasi yang sedang dibuka (kosong jika belum ada yang dibuka)
                 if (openApps.isNotEmpty()) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Row(
@@ -2064,7 +2254,6 @@ fun LaunchwinWin11App() {
 
             Spacer(modifier = Modifier.width(4.dp))
 
-            // Tray Pojok Kanan Bawah
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2196,6 +2385,313 @@ fun LaunchwinWin11App() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReferenceStyleWidgetCard(
+    type: CustomWidgetType,
+    batteryPercent: Int,
+    switchLightOn: Boolean,
+    switchFanOn: Boolean,
+    onToggleFan: () -> Unit,
+    checkedNotes: Map<String, Boolean>,
+    onToggleNote: (String) -> Unit
+) {
+    when (type) {
+        CustomWidgetType.WEATHER -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xDC1B241E))
+                    .border(1.dp, Color(0x44A7F3D0), RoundedCornerShape(18.dp))
+                    .padding(12.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Weather",
+                        color = Color(0xFFA7F3D0),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "☀ 29°",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Lumajang • Partly Cloudy",
+                    color = Color(0xFFE5E7EB),
+                    fontSize = 10.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Wind 11 km/h   Humidity 68%",
+                    color = Color(0xFF9CA3AF),
+                    fontSize = 9.sp
+                )
+            }
+        }
+
+        CustomWidgetType.STOCKS -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xDC14171A))
+                    .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(18.dp))
+                    .padding(12.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Stocks",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "BAT $batteryPercent%",
+                        color = Color(0xFF38BDF8),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(text = "NASDAQ", color = Color(0xFFE5E7EB), fontSize = 10.sp)
+                    Text(text = "+1.42%", color = Color(0xFF4ADE80), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(text = "AUD/USD", color = Color(0xFFE5E7EB), fontSize = 10.sp)
+                    Text(text = "+0.38%", color = Color(0xFF4ADE80), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        CustomWidgetType.WORKOUT -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xE6E7F5EC))
+                    .border(1.dp, Color(0xFFBBF7D0), RoundedCornerShape(18.dp))
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = "Workout",
+                    color = Color(0xFF14532D),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        Text(text = "866", color = Color(0xFF111827), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "Calories", color = Color(0xFF4B5563), fontSize = 9.sp)
+                    }
+                    Column {
+                        Text(text = "4,526", color = Color(0xFF111827), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "Steps", color = Color(0xFF4B5563), fontSize = 9.sp)
+                    }
+                    Column {
+                        Text(text = "4.6 km", color = Color(0xFF111827), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "Distance", color = Color(0xFF4B5563), fontSize = 9.sp)
+                    }
+                }
+            }
+        }
+
+        CustomWidgetType.SWITCHES -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xE6FEF3C7))
+                    .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(18.dp))
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = "Switches",
+                    color = Color(0xFF78350F),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Desk Lamp: ${if (switchLightOn) "On" else "Off"}",
+                        color = Color(0xFF1F2937),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (switchLightOn) "● ON" else "○ OFF",
+                        color = if (switchLightOn) Color(0xFF15803D) else Color(0xFF6B7280),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleFan() }
+                ) {
+                    Text(
+                        text = "Cooler Fan: ${if (switchFanOn) "On" else "Off"}",
+                        color = Color(0xFF1F2937),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (switchFanOn) "● ON" else "○ OFF",
+                        color = if (switchFanOn) Color(0xFF15803D) else Color(0xFF6B7280),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        CustomWidgetType.CHECKLIST -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xE61E2433))
+                    .border(1.dp, Color(0x5593C5FD), RoundedCornerShape(18.dp))
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = "Checklist",
+                    color = Color(0xFF93C5FD),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                val items = listOf(
+                    "task1" to "Cek VPS & RDP",
+                    "task2" to "Update katalog produk",
+                    "task3" to "Backup file proyek"
+                )
+                items.forEach { (key, label) ->
+                    val done = checkedNotes[key] ?: false
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleNote(key) }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (done) "☑" else "☐",
+                            color = if (done) Color(0xFF4ADE80) else Color(0xFFE5E7EB),
+                            fontSize = 11.sp
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            color = if (done) Color(0xFF9CA3AF) else Color.White,
+                            fontSize = 10.sp,
+                            textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun loadSavedCustomWidgets(context: Context): List<CustomWidgetType> {
+    return try {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ADDED_WIDGETS, "")
+            .orEmpty()
+        if (raw.isBlank()) return emptyList()
+        raw.split(",").mapNotNull { id ->
+            CustomWidgetType.entries.firstOrNull { it.id == id.trim() }
+        }.distinct()
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun saveCustomWidgets(context: Context, widgets: List<CustomWidgetType>) {
+    try {
+        val serialized = widgets.distinct().joinToString(",") { it.id }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_ADDED_WIDGETS, serialized)
+            .apply()
+    } catch (_: Exception) {
+    }
+}
+
+private fun loadSavedWidgetCardPositions(
+    context: Context,
+    isLandscape: Boolean
+): Map<String, Pair<Float, Float>> {
+    return try {
+        val key = if (isLandscape) KEY_WIDGET_CARD_POS_LANDSCAPE else KEY_WIDGET_CARD_POS_PORTRAIT
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(key, "")
+            .orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        raw.split(";").mapNotNull { entry ->
+            val parts = entry.split("|")
+            if (parts.size != 3) return@mapNotNull null
+            val id = parts[0].trim()
+            val x = parts[1].toFloatOrNull() ?: return@mapNotNull null
+            val y = parts[2].toFloatOrNull() ?: return@mapNotNull null
+            id to Pair(x, y)
+        }.toMap()
+    } catch (_: Exception) {
+        emptyMap()
+    }
+}
+
+private fun saveWidgetCardPositions(
+    context: Context,
+    isLandscape: Boolean,
+    positions: Map<String, Pair<Float, Float>>
+) {
+    try {
+        val key = if (isLandscape) KEY_WIDGET_CARD_POS_LANDSCAPE else KEY_WIDGET_CARD_POS_PORTRAIT
+        val serialized = positions.entries.joinToString(";") { (id, xy) ->
+            "$id|${xy.first}|${xy.second}"
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(key, serialized)
+            .apply()
+    } catch (_: Exception) {
     }
 }
 
@@ -2637,7 +3133,6 @@ private fun NumberLockScreen(
             )
         }
 
-        // Header pojok kiri atas (Brand + Panah Kembali)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -2688,7 +3183,6 @@ private fun NumberLockScreen(
             )
         }
 
-        // Split Card Login / Sign Up (Tinggi Sejajar & Penuh Tanpa Celah/Bolong)
         Row(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -2698,7 +3192,6 @@ private fun NumberLockScreen(
                 .background(Color(0xE61C2029))
                 .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(4.dp))
         ) {
-            // Panel Kiri: Form Login / Sign Up
             Column(
                 modifier = Modifier
                     .weight(1.22f)
@@ -2844,7 +3337,6 @@ private fun NumberLockScreen(
                 }
             }
 
-            // Panel Kanan: Aksen Cyan/Biru Penuh Sepanjang Tinggi Kartu
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
