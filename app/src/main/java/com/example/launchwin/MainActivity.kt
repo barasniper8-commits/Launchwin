@@ -139,7 +139,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v16"
+private const val PREFS_NAME = "launchwin_win11_prefs_v17"
 private const val KEY_DESKTOP_INITIALIZED = "desktop_initialized"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS_PORTRAIT = "desktop_positions_portrait"
@@ -1886,12 +1886,26 @@ fun LaunchwinWin11App() {
                                     isUnlocked = false
                                 }
                         ) {
-                            Text(
-                                text = "⏻",
-                                color = Color(0xFFF87171),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Canvas(modifier = Modifier.size(16.dp)) {
+                                val stroke = 1.8.dp.toPx()
+                                val pad = 2.dp.toPx()
+                                drawArc(
+                                    color = Color(0xFFF3F4F6),
+                                    startAngle = -55f,
+                                    sweepAngle = 290f,
+                                    useCenter = false,
+                                    topLeft = Offset(pad, pad),
+                                    size = Size(size.width - pad * 2f, size.height - pad * 2f),
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                                )
+                                drawLine(
+                                    color = Color(0xFFF3F4F6),
+                                    start = Offset(size.width * 0.5f, 1.dp.toPx()),
+                                    end = Offset(size.width * 0.5f, size.height * 0.52f),
+                                    strokeWidth = stroke,
+                                    cap = StrokeCap.Round
+                                )
+                            }
                         }
                     }
                 }
