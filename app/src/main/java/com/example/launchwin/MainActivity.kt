@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -96,10 +97,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -139,7 +138,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v18"
+private const val PREFS_NAME = "launchwin_win11_prefs_v19"
 private const val KEY_DESKTOP_INITIALIZED = "desktop_initialized"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS_PORTRAIT = "desktop_positions_portrait"
@@ -2084,9 +2083,8 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Bawah (Ikon di Tengah)
+        // Taskbar Bawah (Ikon Utama di Tengah + Baterai, Jam, Tanggal, Notif di Kanan)
         Box(
-            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -2094,18 +2092,22 @@ fun LaunchwinWin11App() {
                 .background(Color(0xF8F2ECE8))
                 .border(width = 0.5.dp, color = Color(0xFFD6CFC9))
                 .zIndex(40f)
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = 6.dp)
         ) {
+            // Grup Ikon Tengah
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 225.dp)
+                    .horizontalScroll(rememberScrollState())
             ) {
                 // Tombol Start Windows 11
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(RoundedCornerShape(5.dp))
                         .background(if (isStartOpen) Color(0xFFDBEAFE) else Color.Transparent)
                         .clickable { isStartOpen = !isStartOpen }
@@ -2126,7 +2128,7 @@ fun LaunchwinWin11App() {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(RoundedCornerShape(5.dp))
                         .background(if (isSearchFocused || searchQuery.isNotEmpty()) Color(0xFFE0F2FE) else Color.Transparent)
                         .clickable {
@@ -2134,7 +2136,7 @@ fun LaunchwinWin11App() {
                             searchFocusRequester.requestFocus()
                         }
                 ) {
-                    Canvas(modifier = Modifier.size(15.dp)) {
+                    Canvas(modifier = Modifier.size(14.dp)) {
                         val r = size.minDimension * 0.34f
                         val c = Offset(size.width * 0.44f, size.height * 0.44f)
                         drawCircle(
@@ -2157,14 +2159,14 @@ fun LaunchwinWin11App() {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(RoundedCornerShape(5.dp))
                         .clickable {
                             isWidgetVisible = !isWidgetVisible
                             saveWidgetVisible(context, isWidgetVisible)
                         }
                 ) {
-                    Canvas(modifier = Modifier.size(15.dp)) {
+                    Canvas(modifier = Modifier.size(14.dp)) {
                         val s = 1.4.dp.toPx()
                         drawRoundRect(
                             color = Color(0xFF1F2937),
@@ -2187,14 +2189,14 @@ fun LaunchwinWin11App() {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(RoundedCornerShape(5.dp))
                         .background(if (isExplorerOpen) Color(0xFFDBEAFE) else Color.Transparent)
                         .clickable { openFilesWindow(null) }
                 ) {
                     Text(
                         text = "📁",
-                        fontSize = 15.sp
+                        fontSize = 14.sp
                     )
                 }
 
@@ -2205,7 +2207,7 @@ fun LaunchwinWin11App() {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(30.dp)
                             .clip(RoundedCornerShape(5.dp))
                             .background(if (isActiveWindow) Color(0xFFDBEAFE) else Color(0xFFE7E2DC))
                             .border(
@@ -2228,11 +2230,11 @@ fun LaunchwinWin11App() {
                             )
                     ) {
                         if (opened.icon != null) {
-                            AppIconImage(drawable = opened.icon, sizeDp = 20)
+                            AppIconImage(drawable = opened.icon, sizeDp = 18)
                         } else {
                             Text(
                                 text = if (opened.packageName == INTERNAL_PKG_FILES) "📁" else "⚙️",
-                                fontSize = 14.sp
+                                fontSize = 13.sp
                             )
                         }
                     }
@@ -2242,18 +2244,18 @@ fun LaunchwinWin11App() {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(RoundedCornerShape(5.dp))
                         .background(if (isSettingsOpen) Color(0xFFDBEAFE) else Color.Transparent)
                         .clickable { openSettingsWindow("System") }
                 ) {
                     Text(
                         text = "⚙️",
-                        fontSize = 15.sp
+                        fontSize = 14.sp
                     )
                 }
 
-                // Field Pencarian Tersembunyi / Fokus saat Ikon Search Ditekan
+                // Field Pencarian saat Ikon Search Ditekan
                 if (isSearchFocused || searchQuery.isNotEmpty()) {
                     BasicTextField(
                         value = searchQuery,
@@ -2280,19 +2282,19 @@ fun LaunchwinWin11App() {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .width(104.dp)
-                                    .height(28.dp)
+                                    .width(88.dp)
+                                    .height(26.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color.White)
                                     .border(1.dp, Color(0xFF2563EB), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 6.dp)
+                                    .padding(horizontal = 5.dp)
                             ) {
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (searchQuery.isEmpty()) {
                                         Text(
                                             text = "Search...",
                                             color = Color(0xFF6B7280),
-                                            fontSize = 10.sp,
+                                            fontSize = 9.sp,
                                             maxLines = 1
                                         )
                                     }
@@ -2301,7 +2303,7 @@ fun LaunchwinWin11App() {
                                 Text(
                                     text = "✕",
                                     color = Color(0xFF6B7280),
-                                    fontSize = 10.sp,
+                                    fontSize = 9.sp,
                                     modifier = Modifier.clickable {
                                         searchQuery = ""
                                         focusManager.clearFocus()
@@ -2327,6 +2329,102 @@ fun LaunchwinWin11App() {
                             .onFocusChanged { state ->
                                 isSearchFocused = state.isFocused
                             }
+                    )
+                }
+            }
+
+            // System Tray Kanan: Panah, Baterai, Jam, Tanggal, dan Notifikasi
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { openSettingsWindow("System") }
+                    .padding(horizontal = 3.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "⌃",
+                    color = Color(0xFF1F2937),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                // Ikon Baterai + Persentase
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Canvas(modifier = Modifier.size(width = 16.dp, height = 10.dp)) {
+                        val stroke = 1.1.dp.toPx()
+                        val bodyW = size.width - 2.5.dp.toPx()
+                        drawRoundRect(
+                            color = Color(0xFF1F2937),
+                            topLeft = Offset(0f, 0.5.dp.toPx()),
+                            size = Size(bodyW, size.height - 1.dp.toPx()),
+                            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+                            style = Stroke(width = stroke)
+                        )
+                        drawRect(
+                            color = Color(0xFF1F2937),
+                            topLeft = Offset(bodyW + 0.5.dp.toPx(), size.height * 0.30f),
+                            size = Size(1.8.dp.toPx(), size.height * 0.40f)
+                        )
+                        val fillRatio = (batteryLevel / 100f).coerceIn(0.08f, 1f)
+                        val fillColor = when {
+                            batteryLevel <= 20 -> Color(0xFFDC2626)
+                            batteryLevel <= 50 -> Color(0xFFD97706)
+                            else -> Color(0xFF16A34A)
+                        }
+                        drawRect(
+                            color = fillColor,
+                            topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),
+                            size = Size((bodyW - 4.dp.toPx()) * fillRatio, size.height - 4.dp.toPx())
+                        )
+                    }
+                    Text(
+                        text = "$batteryLevel%",
+                        color = Color(0xFF111827),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                // Jam & Tanggal
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = currentTime,
+                        color = Color(0xFF111827),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 10.5.sp
+                    )
+                    Text(
+                        text = currentDate,
+                        color = Color(0xFF111827),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Normal,
+                        lineHeight = 10.sp
+                    )
+                }
+
+                // Ikon Notifikasi
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1D63B8))
+                ) {
+                    Text(
+                        text = "1",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 9.sp
                     )
                 }
             }
