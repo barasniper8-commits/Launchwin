@@ -2,10 +2,6 @@ package com.example.launchwin
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.PendingIntent
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -27,7 +23,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageView
-import android.widget.RemoteViews
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -79,6 +74,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -144,10 +141,12 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v12"
+private const val PREFS_NAME = "launchwin_win11_prefs_v11"
 private const val KEY_DESKTOP_CLEARED = "desktop_cleared"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
+private const val KEY_WIDGET_VISIBLE = "widget_visible"
+private const val KEY_WIDGET_POS = "widget_pos"
 private const val KEY_LOCK_CREATED = "lock_number_created"
 private const val KEY_LOCK_NUMBER_HASH = "lock_number_hash"
 private const val KEY_USER_NAME = "user_name"
@@ -201,64 +200,6 @@ data class StorageInfo(
     }
 }
 
-class LaunchwinSystemWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray
-    ) {
-        for (appWidgetId in appWidgetIds) {
-            updateWidgetCard(context, appWidgetManager, appWidgetId)
-        }
-    }
-
-    companion object {
-        fun updateAllWidgets(context: Context) {
-            try {
-                val manager = AppWidgetManager.getInstance(context)
-                val component = ComponentName(context, LaunchwinSystemWidgetProvider::class.java)
-                val ids = manager.getAppWidgetIds(component)
-                if (ids.isNotEmpty()) {
-                    for (id in ids) {
-                        updateWidgetCard(context, manager, id)
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-
-        private fun updateWidgetCard(
-            context: Context,
-            appWidgetManager: AppWidgetManager,
-            appWidgetId: Int
-        ) {
-            val views = RemoteViews(context.packageName, R.layout.widget_launchwin_clock)
-            val userName = loadSavedUserName(context).ifBlank { "Arianto" }
-            val timeNow = formatNow("HH:mm")
-            val dateNow = formatNow("dd/MM/yyyy")
-
-            views.setTextViewText(R.id.tvWidgetTitle, "LAUNCHWIN • $userName")
-            views.setTextViewText(R.id.tvWidgetTime, timeNow)
-            views.setTextViewText(R.id.tvWidgetSub, "$dateNow • Ketuk untuk buka")
-
-            val openIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            }
-            val pendingIntent = PendingIntent.getActivity(context, appWidgetId, openIntent, flags)
-            views.setOnClickPendingIntent(R.id.tvWidgetTitle, pendingIntent)
-            views.setOnClickPendingIntent(R.id.tvWidgetTime, pendingIntent)
-            views.setOnClickPendingIntent(R.id.tvWidgetSub, pendingIntent)
-
-            appWidgetManager.updateAppWidget(appWidgetId, views)
-        }
-    }
-}
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -307,38 +248,6 @@ fun LaunchwinWin11App() {
     var isLockCreated by remember { mutableStateOf(isLockNumberCreated(context)) }
     var isUnlocked by remember { mutableStateOf(false) }
     var savedUserName by remember { mutableStateOf(loadSavedUserName(context)) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
-
-    val systemWidgetPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == ComponentActivity.RESULT_OK) {
-            LaunchwinSystemWidgetProvider.updateAllWidgets(context)
-            statusMessage = "Widget sistem dipasang. Cek layar beranda HP."
-        } else {
-            statusMessage = "Pemilihan widget sistem dibatalkan."
-        }
-    }
-
-    val openSystemWidgetPicker: () -> Unit = {
-        try {
-            val pickIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
-            }
-            systemWidgetPickerLauncher.launch(pickIntent)
-        } catch (_: Exception) {
-            try {
-                val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-                    addCategory(Intent.CATEGORY_HOME)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(homeIntent)
-                statusMessage = "Tekan lama ruang kosong di Home HP lalu pilih Widget."
-            } catch (_: Exception) {
-                statusMessage = "Buka menu Widget dari layar beranda HP Anda."
-            }
-        }
-    }
 
     if (showIntroLoading) {
         FirstEntryLoadingScreen(
@@ -362,14 +271,12 @@ fun LaunchwinWin11App() {
                 savedUserName = name
                 isLockCreated = true
                 isUnlocked = true
-                LaunchwinSystemWidgetProvider.updateAllWidgets(context)
             },
             onVerifyLockNumber = { enteredNumber ->
                 verifyLockNumber(context, enteredNumber)
             },
             onUnlockSuccess = {
                 isUnlocked = true
-                LaunchwinSystemWidgetProvider.updateAllWidgets(context)
             }
         )
         return
@@ -391,6 +298,9 @@ fun LaunchwinWin11App() {
     }
 
     val openApps = remember { mutableStateListOf<InstalledAppItem>() }
+
+    var isWidgetVisible by remember { mutableStateOf(loadWidgetVisible(context)) }
+    var widgetOffset by remember { mutableStateOf(loadWidgetPosition(context)) }
 
     var isExplorerOpen by remember { mutableStateOf(false) }
     var explorerOffset by remember { mutableStateOf(Pair(8f, 24f)) }
@@ -416,9 +326,12 @@ fun LaunchwinWin11App() {
     var compactStartList by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearchFocused by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
 
     var currentTime by remember { mutableStateOf(formatNow("HH:mm")) }
     var currentDate by remember { mutableStateOf(formatNow("dd/MM/yyyy")) }
+    var currentFullDate by remember { mutableStateOf(formatNow("EEEE, dd/MM/yyyy")) }
+    var batteryLevel by remember { mutableStateOf(readBatteryPercent(context)) }
     var storageInfo by remember { mutableStateOf(readStorageInfo()) }
 
     val markAppAsOpened: (InstalledAppItem) -> Unit = { item ->
@@ -542,7 +455,6 @@ fun LaunchwinWin11App() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 refreshTick++
-                LaunchwinSystemWidgetProvider.updateAllWidgets(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -555,8 +467,9 @@ fun LaunchwinWin11App() {
         while (true) {
             currentTime = formatNow("HH:mm")
             currentDate = formatNow("dd/MM/yyyy")
+            currentFullDate = formatNow("EEEE, dd/MM/yyyy")
+            batteryLevel = readBatteryPercent(context)
             storageInfo = readStorageInfo()
-            LaunchwinSystemWidgetProvider.updateAllWidgets(context)
             delay(15_000L)
         }
     }
@@ -645,7 +558,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Area Desktop (tanpa widget)
+        // Area Desktop (Chrome Desktop di layar + Widget Glass Blur Transparan)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -667,6 +580,105 @@ fun LaunchwinWin11App() {
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                         .zIndex(20f)
                 )
+            }
+
+            if (isWidgetVisible) {
+                Box(
+                    modifier = Modifier
+                        .width(225.dp)
+                        .zIndex(12f)
+                        .offset {
+                            IntOffset(
+                                x = widgetOffset.first.roundToInt(),
+                                y = widgetOffset.second.roundToInt()
+                            )
+                        }
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0x66111827))
+                        .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(16.dp))
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragEnd = {
+                                    saveWidgetPosition(context, widgetOffset)
+                                },
+                                onDragCancel = {
+                                    saveWidgetPosition(context, widgetOffset)
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    widgetOffset = Pair(
+                                        widgetOffset.first + dragAmount.x,
+                                        widgetOffset.second + dragAmount.y
+                                    )
+                                }
+                            )
+                        }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = currentTime,
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "🔋 ${batteryLevel}%",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Text(
+                            text = currentFullDate,
+                            color = Color(0xFFE2E8F0),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Storage",
+                                color = Color(0xFFF1F5F9),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = storageInfo.formattedSummary,
+                                color = Color(0xFF93C5FD),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(5.dp))
+
+                        LinearProgressIndicator(
+                            progress = { storageInfo.ratio },
+                            color = Color(0xFF38BDF8),
+                            trackColor = Color(0x55334155),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
+                    }
+                }
             }
 
             desktopApps.forEachIndexed { index, app ->
@@ -996,6 +1008,48 @@ fun LaunchwinWin11App() {
 
                             Spacer(modifier = Modifier.height(8.dp))
 
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Widget Desktop",
+                                        color = Color(0xFF111827),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Jam, baterai & storage",
+                                        color = Color(0xFF6B7280),
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Switch(
+                                    checked = isWidgetVisible,
+                                    onCheckedChange = { checked ->
+                                        isWidgetVisible = checked
+                                        saveWidgetVisible(context, checked)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = Color(0xFF2563EB),
+                                        uncheckedThumbColor = Color.White,
+                                        uncheckedTrackColor = Color(0xFF9CA3AF)
+                                    )
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
@@ -1019,41 +1073,6 @@ fun LaunchwinWin11App() {
                                         valueText = storageInfo.formattedSummary,
                                         progress = storageInfo.ratio
                                     )
-                                }
-                                item {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.White)
-                                            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
-                                            .clickable { openSystemWidgetPicker() }
-                                            .padding(10.dp)
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "🧩 Pasang Widget Sistem HP",
-                                                color = Color(0xFF111827),
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                text = "Pilih widget dari sistem Android / Launchwin",
-                                                color = Color(0xFF6B7280),
-                                                fontSize = 9.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Text(
-                                            text = "Pasang >",
-                                            color = Color(0xFF2563EB),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
                                 }
                                 item {
                                     Row(
@@ -1104,8 +1123,10 @@ fun LaunchwinWin11App() {
                                                 iconOffsets.clear()
                                                 desktopPackages.add(INTERNAL_PKG_CHROME)
                                                 iconOffsets[INTERNAL_PKG_CHROME] = Pair(260f, 18f)
+                                                widgetOffset = Pair(14f, 10f)
                                                 saveDesktopPackages(context, desktopPackages)
                                                 savePositions(context, iconOffsets)
+                                                saveWidgetPosition(context, widgetOffset)
                                                 statusMessage = "Desktop direset dengan Chrome Desktop."
                                             }
                                             .padding(10.dp)
@@ -1509,20 +1530,6 @@ fun LaunchwinWin11App() {
                         ) {
                             Text(
                                 text = "🌐",
-                                color = Color(0xFFE5E7EB),
-                                fontSize = 14.sp
-                            )
-                        }
-
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { openSystemWidgetPicker() }
-                        ) {
-                            Text(
-                                text = "🧩",
                                 color = Color(0xFFE5E7EB),
                                 fontSize = 14.sp
                             )
@@ -2576,7 +2583,7 @@ private fun FirstEntryLoadingScreen(
 
     val statusText = when {
         animatedProgress < 0.30f -> "Memuat komponen Launchwin..."
-        animatedProgress < 0.60f -> "Menyiapkan desktop..."
+        animatedProgress < 0.60f -> "Menyiapkan desktop & widget..."
         animatedProgress < 0.85f -> if (hasExistingLock) "Memverifikasi kunci nomor..." else "Menyiapkan kunci nomor pertama..."
         else -> "Hampir siap..."
     }
@@ -3376,7 +3383,6 @@ private fun readStorageInfo(): StorageInfo {
     }
 }
 
-@Suppress("UNUSED_PARAMETER")
 private fun readBatteryPercent(context: Context): Int {
     return try {
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -3394,6 +3400,49 @@ private fun formatNow(pattern: String): String {
         SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
     } catch (_: Exception) {
         ""
+    }
+}
+
+private fun loadWidgetVisible(context: Context): Boolean {
+    return try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_WIDGET_VISIBLE, true)
+    } catch (_: Exception) {
+        true
+    }
+}
+
+private fun saveWidgetVisible(context: Context, visible: Boolean) {
+    try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_WIDGET_VISIBLE, visible)
+            .apply()
+    } catch (_: Exception) {
+    }
+}
+
+private fun loadWidgetPosition(context: Context): Pair<Float, Float> {
+    return try {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_WIDGET_POS, "14|10")
+            .orEmpty()
+        val parts = raw.split("|")
+        val x = parts.getOrNull(0)?.toFloatOrNull() ?: 14f
+        val y = parts.getOrNull(1)?.toFloatOrNull() ?: 10f
+        Pair(x, y)
+    } catch (_: Exception) {
+        Pair(14f, 10f)
+    }
+}
+
+private fun saveWidgetPosition(context: Context, pos: Pair<Float, Float>) {
+    try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_WIDGET_POS, "${pos.first}|${pos.second}")
+            .apply()
+    } catch (_: Exception) {
     }
 }
 
