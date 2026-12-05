@@ -1,6 +1,10 @@
 package com.example.launchwin
 
 import android.Manifest
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,6 +18,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
+import android.view.ViewGroup
 import android.webkit.MimeTypeMap
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
@@ -138,7 +143,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v19"
+private const val APPWIDGET_HOST_ID = 1024
+private const val PREFS_NAME = "launchwin_win11_prefs_v20"
 private const val KEY_DESKTOP_INITIALIZED = "desktop_initialized"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS_PORTRAIT = "desktop_positions_portrait"
@@ -149,6 +155,9 @@ private const val KEY_WIDGET_POS_LANDSCAPE = "widget_pos_landscape"
 private const val KEY_ADDED_WIDGETS = "added_widget_types"
 private const val KEY_WIDGET_CARD_POS_PORTRAIT = "widget_card_pos_portrait"
 private const val KEY_WIDGET_CARD_POS_LANDSCAPE = "widget_card_pos_landscape"
+private const val KEY_SYSTEM_WIDGET_IDS = "system_widget_ids"
+private const val KEY_SYSTEM_WIDGET_POS_PORTRAIT = "system_widget_pos_portrait"
+private const val KEY_SYSTEM_WIDGET_POS_LANDSCAPE = "system_widget_pos_landscape"
 private const val KEY_LOCK_CREATED = "lock_number_created"
 private const val KEY_LOCK_NUMBER_HASH = "lock_number_hash"
 private const val KEY_USER_NAME = "user_name"
@@ -181,6 +190,11 @@ enum class CustomWidgetType(
     SWITCHES("switches", "Switches Card", "Kontrol cepat perangkat"),
     CHECKLIST("checklist", "Checklist Card", "Daftar tugas singkat")
 }
+
+data class SystemWidgetCandidate(
+    val title: String,
+    val providerInfo: AppWidgetProviderInfo
+)
 
 data class InstalledAppItem(
     val label: String,
@@ -260,6 +274,9 @@ fun LaunchwinWin11App() {
     val searchFocusRequester = remember { FocusRequester() }
     val allApps = remember { loadInstalledApps(context.packageManager, context.packageName) }
 
+    val appWidgetManager = remember(context) { AppWidgetManager.getInstance(context) }
+    val appWidgetHost = remember(context) { AppWidgetHost(context, APPWIDGET_HOST_ID) }
+
     var customWallpaperPath by remember { mutableStateOf(loadCustomWallpaperPath(context)) }
     var wallpaperVersion by remember { mutableIntStateOf(0) }
     val fallbackDrawable = remember(context) {
@@ -276,6 +293,124 @@ fun LaunchwinWin11App() {
     var savedUserName by remember { mutableStateOf(loadSavedUserName(context)) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
+    val systemWidgetIds = remember {
+        mutableStateListOf<Int>().apply {
+            addAll(loadSavedSystemWidgetIds(context))
+        }
+    }
+    val portraitSystemWidgetOffsets = remember {
+        mutableStateMapOf<Int, Pair<Float, Float>>().apply {
+            putAll(loadSavedSystemWidgetPositions(context, isLandscape = false))
+        }
+    }
+    val landscapeSystemWidgetOffsets = remember {
+        mutableStateMapOf<Int, Pair<Float, Float>>().apply {
+            putAll(loadSavedSystemWidgetPositions(context, isLandscape = true))
+        }
+    }
+
+    var showSystemWidgetPicker by remember { mutableStateOf(false) }
+    var pendingBindWidgetId by remember { mutableStateOf<Int?>(null) }
+    var pendingBindProviderInfo by remember { mutableStateOf<AppWidgetProviderInfo?>(null) }
+
+    val systemWidgetCandidates = remember(appWidgetManager, showSystemWidgetPicker) {
+        loadSystemWidgetProviders(context, appWidgetManager)
+    }
+
+    val bindWidgetPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val widgetId = pendingBindWidgetId
+        val info = pendingBindProviderInfo
+        pendingBindWidgetId = null
+        pendingBindProviderInfo = null
+
+        if (widgetId != null && info != null) {
+            if (result.resultCode == ComponentActivity.RESULT_OK) {
+                if (!systemWidgetIds.contains(widgetId)) {
+                    systemWidgetIds.add(widgetId)
+                    saveSystemWidgetIds(context, systemWidgetIds)
+                }
+                if (info.configure != null) {
+                    try {
+                        appWidgetHost.startAppWidgetConfigureActivityForResult(
+                            context as ComponentActivity,
+                            widgetId,
+                            0,
+                            0,
+                            null
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+                statusMessage = "Widget sistem terpasang."
+            } else {
+                appWidgetHost.deleteAppWidgetId(widgetId)
+                statusMessage = "Izin widget sistem dibatalkan."
+            }
+        }
+    }
+
+    val finalizeOrBindSystemWidget: (AppWidgetProviderInfo) -> Unit = { providerInfo ->
+        val allocatedId = appWidgetHost.allocateAppWidgetId()
+        val boundDirectly = try {
+            appWidgetManager.bindAppWidgetIdIfAllowed(allocatedId, providerInfo.provider)
+        } catch (_: Exception) {
+            false
+        }
+
+        if (boundDirectly) {
+            if (!systemWidgetIds.contains(allocatedId)) {
+                systemWidgetIds.add(allocatedId)
+                saveSystemWidgetIds(context, systemWidgetIds)
+            }
+            if (providerInfo.configure != null) {
+                try {
+                    appWidgetHost.startAppWidgetConfigureActivityForResult(
+                        context as ComponentActivity,
+                        allocatedId,
+                        0,
+                        0,
+                        null
+                    )
+                } catch (_: Exception) {
+                }
+            }
+            showSystemWidgetPicker = false
+            statusMessage = "Widget sistem ditambahkan. Tahan tekan di desktop untuk hapus."
+        } else {
+            pendingBindWidgetId = allocatedId
+            pendingBindProviderInfo = providerInfo
+            showSystemWidgetPicker = false
+            val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, allocatedId)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, providerInfo.provider)
+            }
+            try {
+                bindWidgetPermissionLauncher.launch(bindIntent)
+            } catch (_: Exception) {
+                appWidgetHost.deleteAppWidgetId(allocatedId)
+                pendingBindWidgetId = null
+                pendingBindProviderInfo = null
+                statusMessage = "Perangkat tidak mendukung bind widget ini."
+            }
+        }
+    }
+
+    val removeSystemWidget: (Int) -> Unit = { widgetId ->
+        systemWidgetIds.remove(widgetId)
+        portraitSystemWidgetOffsets.remove(widgetId)
+        landscapeSystemWidgetOffsets.remove(widgetId)
+        try {
+            appWidgetHost.deleteAppWidgetId(widgetId)
+        } catch (_: Exception) {
+        }
+        saveSystemWidgetIds(context, systemWidgetIds)
+        saveSystemWidgetPositions(context, false, portraitSystemWidgetOffsets)
+        saveSystemWidgetPositions(context, true, landscapeSystemWidgetOffsets)
+        statusMessage = "Widget sistem dihapus."
+    }
+
     val wallpaperPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -288,6 +423,34 @@ fun LaunchwinWin11App() {
                 statusMessage = "Wallpaper desktop diperbarui dari internal HP."
             } else {
                 statusMessage = "Gagal memuat gambar wallpaper."
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, appWidgetHost) {
+        try {
+            appWidgetHost.startListening()
+        } catch (_: Exception) {
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                try {
+                    appWidgetHost.startListening()
+                } catch (_: Exception) {
+                }
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                try {
+                    appWidgetHost.stopListening()
+                } catch (_: Exception) {
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            try {
+                appWidgetHost.stopListening()
+            } catch (_: Exception) {
             }
         }
     }
@@ -384,6 +547,7 @@ fun LaunchwinWin11App() {
 
     var draggedPackage by remember { mutableStateOf<String?>(null) }
     var draggedWidgetId by remember { mutableStateOf<String?>(null) }
+    var draggedSystemWidgetId by remember { mutableStateOf<Int?>(null) }
     var isStartOpen by remember { mutableStateOf(false) }
     var compactStartList by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -625,6 +789,7 @@ fun LaunchwinWin11App() {
 
             val activeOffsets = if (isLandscape) landscapeOffsets else portraitOffsets
             val activeWidgetCardOffsets = if (isLandscape) landscapeWidgetCardOffsets else portraitWidgetCardOffsets
+            val activeSystemWidgetOffsets = if (isLandscape) landscapeSystemWidgetOffsets else portraitSystemWidgetOffsets
 
             fun defaultAppPos(index: Int): Pair<Float, Float> {
                 return if (isLandscape) {
@@ -669,6 +834,14 @@ fun LaunchwinWin11App() {
                 return with(density) {
                     val x = 14.dp.toPx() + ((index % 2) * 18.dp.toPx())
                     val y = 18.dp.toPx() + (index * 116.dp.toPx())
+                    Pair(x, y)
+                }
+            }
+
+            fun defaultSystemWidgetPos(index: Int): Pair<Float, Float> {
+                return with(density) {
+                    val x = 18.dp.toPx() + ((index % 2) * 14.dp.toPx())
+                    val y = 32.dp.toPx() + (index * 134.dp.toPx())
                     Pair(x, y)
                 }
             }
@@ -866,6 +1039,98 @@ fun LaunchwinWin11App() {
                 }
             }
 
+            // Widget Sistem dari Android AppWidgetHost (Bisa Digeser, Tahan Tekan untuk Hapus)
+            systemWidgetIds.forEachIndexed { idx, widgetId ->
+                val providerInfo = remember(appWidgetManager, widgetId) {
+                    try {
+                        appWidgetManager.getAppWidgetInfo(widgetId)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val sysPos = activeSystemWidgetOffsets[widgetId] ?: defaultSystemWidgetPos(idx)
+                val isDraggingSys = draggedSystemWidgetId == widgetId
+
+                Box(
+                    modifier = Modifier
+                        .width(248.dp)
+                        .height(124.dp)
+                        .zIndex(if (isDraggingSys) 19f else 14f)
+                        .offset {
+                            IntOffset(
+                                x = sysPos.first.roundToInt(),
+                                y = sysPos.second.roundToInt()
+                            )
+                        }
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x44111827))
+                        .border(1.dp, Color(0x6693C5FD), RoundedCornerShape(14.dp))
+                        .pointerInput(widgetId, isLandscape) {
+                            detectDragGestures(
+                                onDragStart = { draggedSystemWidgetId = widgetId },
+                                onDragEnd = {
+                                    draggedSystemWidgetId = null
+                                    saveSystemWidgetPositions(context, isLandscape, activeSystemWidgetOffsets)
+                                },
+                                onDragCancel = {
+                                    draggedSystemWidgetId = null
+                                    saveSystemWidgetPositions(context, isLandscape, activeSystemWidgetOffsets)
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val latest = activeSystemWidgetOffsets[widgetId] ?: sysPos
+                                    activeSystemWidgetOffsets[widgetId] = Pair(
+                                        latest.first + dragAmount.x,
+                                        latest.second + dragAmount.y
+                                    )
+                                }
+                            )
+                        }
+                        .combinedClickable(
+                            onClick = {
+                                statusMessage = "Tahan tekan widget sistem untuk menghapus."
+                            },
+                            onLongClick = {
+                                removeSystemWidget(widgetId)
+                            }
+                        )
+                        .padding(4.dp)
+                ) {
+                    if (providerInfo != null) {
+                        AndroidView(
+                            factory = { ctx ->
+                                val hostView: AppWidgetHostView = appWidgetHost.createView(
+                                    ctx,
+                                    widgetId,
+                                    providerInfo
+                                )
+                                hostView.setAppWidget(widgetId, providerInfo)
+                                hostView.layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                hostView
+                            },
+                            update = { hostView ->
+                                hostView.setAppWidget(widgetId, providerInfo)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Text(
+                                text = "Widget #$widgetId tidak tersedia",
+                                color = Color(0xFFE5E7EB),
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+            }
+
             desktopApps.forEachIndexed { index, app ->
                 val fallbackPos = defaultAppPos(index)
                 val currentPos = activeOffsets[app.packageName] ?: fallbackPos
@@ -933,6 +1198,131 @@ fun LaunchwinWin11App() {
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
                     )
+                }
+            }
+        }
+
+        // Dialog Pemilih Widget Sistem Android
+        if (showSystemWidgetPicker) {
+            Surface(
+                color = Color(0xFCF8FAFC),
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 28.dp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .zIndex(45f)
+                    .fillMaxWidth(0.92f)
+                    .fillMaxHeight(0.76f)
+                    .border(1.dp, Color(0xFF93C5FD), RoundedCornerShape(14.dp))
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFEAF0F8))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Pilih Widget Sistem (${systemWidgetCandidates.size})",
+                            color = Color(0xFF111827),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFFFEE2E2))
+                                .clickable { showSystemWidgetPicker = false }
+                        ) {
+                            Text(text = "✕", color = Color(0xFFB91C1C), fontSize = 11.sp)
+                        }
+                    }
+
+                    if (systemWidgetCandidates.isEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp)
+                        ) {
+                            Text(
+                                text = "Tidak ada widget sistem/aplikasi yang tersedia pada perangkat ini.",
+                                color = Color(0xFF4B5563),
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(systemWidgetCandidates) { candidate ->
+                                val appIcon = remember(candidate.providerInfo) {
+                                    try {
+                                        candidate.providerInfo.loadIcon(context, 0)
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.White)
+                                        .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(10.dp))
+                                        .clickable { finalizeOrBindSystemWidget(candidate.providerInfo) }
+                                        .padding(10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        AppIconImage(drawable = appIcon, sizeDp = 30)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = candidate.title,
+                                                color = Color(0xFF111827),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = candidate.providerInfo.provider.packageName,
+                                                color = Color(0xFF6B7280),
+                                                fontSize = 9.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF2563EB))
+                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "Pasang",
+                                            color = Color.White,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1273,14 +1663,33 @@ fun LaunchwinWin11App() {
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            Text(
-                                text = "Tambah Widget (Tahan tekan di desktop untuk hapus)",
-                                color = Color(0xFF111827),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Widget Sistem & Kartu",
+                                    color = Color(0xFF111827),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF1D4ED8))
+                                        .clickable { showSystemWidgetPicker = true }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "+ Widget Sistem (${systemWidgetIds.size})",
+                                        color = Color.White,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
 
                             Spacer(modifier = Modifier.height(6.dp))
 
@@ -1410,12 +1819,24 @@ fun LaunchwinWin11App() {
                                                 addedWidgets.clear()
                                                 portraitWidgetCardOffsets.clear()
                                                 landscapeWidgetCardOffsets.clear()
+                                                systemWidgetIds.toList().forEach { id ->
+                                                    try {
+                                                        appWidgetHost.deleteAppWidgetId(id)
+                                                    } catch (_: Exception) {
+                                                    }
+                                                }
+                                                systemWidgetIds.clear()
+                                                portraitSystemWidgetOffsets.clear()
+                                                landscapeSystemWidgetOffsets.clear()
                                                 portraitWidgetOffset = null
                                                 landscapeWidgetOffset = null
                                                 clearDesktopAppsState(context)
                                                 saveCustomWidgets(context, addedWidgets)
                                                 saveWidgetCardPositions(context, false, portraitWidgetCardOffsets)
                                                 saveWidgetCardPositions(context, true, landscapeWidgetCardOffsets)
+                                                saveSystemWidgetIds(context, systemWidgetIds)
+                                                saveSystemWidgetPositions(context, false, portraitSystemWidgetOffsets)
+                                                saveSystemWidgetPositions(context, true, landscapeSystemWidgetOffsets)
                                                 statusMessage = "Desktop dibersihkan & tata letak direset."
                                             }
                                             .padding(10.dp)
@@ -2094,7 +2515,6 @@ fun LaunchwinWin11App() {
                 .zIndex(40f)
                 .padding(horizontal = 6.dp)
         ) {
-            // Grup Ikon Tengah
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2103,7 +2523,6 @@ fun LaunchwinWin11App() {
                     .widthIn(max = 225.dp)
                     .horizontalScroll(rememberScrollState())
             ) {
-                // Tombol Start Windows 11
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -2124,7 +2543,6 @@ fun LaunchwinWin11App() {
                     }
                 }
 
-                // Tombol Search
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -2155,7 +2573,6 @@ fun LaunchwinWin11App() {
                     }
                 }
 
-                // Tombol Task View / Widget Toggle
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -2185,7 +2602,6 @@ fun LaunchwinWin11App() {
                     }
                 }
 
-                // Tombol File Explorer di Tengah
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -2200,7 +2616,6 @@ fun LaunchwinWin11App() {
                     )
                 }
 
-                // Aplikasi yang Sedang Terbuka di Tengah
                 openApps.forEach { opened ->
                     val isActiveWindow = (opened.packageName == INTERNAL_PKG_FILES && isExplorerOpen) ||
                         (opened.packageName == INTERNAL_PKG_SETTINGS && isSettingsOpen)
@@ -2240,7 +2655,6 @@ fun LaunchwinWin11App() {
                     }
                 }
 
-                // Tombol Settings di Tengah
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -2255,7 +2669,6 @@ fun LaunchwinWin11App() {
                     )
                 }
 
-                // Field Pencarian saat Ikon Search Ditekan
                 if (isSearchFocused || searchQuery.isNotEmpty()) {
                     BasicTextField(
                         value = searchQuery,
@@ -2333,7 +2746,6 @@ fun LaunchwinWin11App() {
                 }
             }
 
-            // System Tray Kanan: Panah, Baterai, Jam, Tanggal, dan Notifikasi
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2350,7 +2762,6 @@ fun LaunchwinWin11App() {
                     fontWeight = FontWeight.SemiBold
                 )
 
-                // Ikon Baterai + Persentase
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -2390,7 +2801,6 @@ fun LaunchwinWin11App() {
                     )
                 }
 
-                // Jam & Tanggal
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.Center
@@ -2411,7 +2821,6 @@ fun LaunchwinWin11App() {
                     )
                 }
 
-                // Ikon Notifikasi
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -2429,6 +2838,98 @@ fun LaunchwinWin11App() {
                 }
             }
         }
+    }
+}
+
+private fun loadSystemWidgetProviders(
+    context: Context,
+    appWidgetManager: AppWidgetManager
+): List<SystemWidgetCandidate> {
+    return try {
+        val providers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            appWidgetManager.installedProvidersForPackage(null, null)
+        } else {
+            @Suppress("DEPRECATION")
+            appWidgetManager.installedProviders
+        }
+        providers.orEmpty()
+            .map { info ->
+                val label = try {
+                    info.loadLabel(context.packageManager)?.toString()?.trim()
+                } catch (_: Exception) {
+                    null
+                }
+                SystemWidgetCandidate(
+                    title = if (!label.isNullOrBlank()) label else info.provider.shortClassName,
+                    providerInfo = info
+                )
+            }
+            .sortedBy { it.title.lowercase(Locale.getDefault()) }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun loadSavedSystemWidgetIds(context: Context): List<Int> {
+    return try {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SYSTEM_WIDGET_IDS, "")
+            .orEmpty()
+        if (raw.isBlank()) emptyList()
+        else raw.split(",").mapNotNull { it.trim().toIntOrNull() }.distinct()
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun saveSystemWidgetIds(context: Context, ids: List<Int>) {
+    try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SYSTEM_WIDGET_IDS, ids.distinct().joinToString(","))
+            .apply()
+    } catch (_: Exception) {
+    }
+}
+
+private fun loadSavedSystemWidgetPositions(
+    context: Context,
+    isLandscape: Boolean
+): Map<Int, Pair<Float, Float>> {
+    return try {
+        val key = if (isLandscape) KEY_SYSTEM_WIDGET_POS_LANDSCAPE else KEY_SYSTEM_WIDGET_POS_PORTRAIT
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(key, "")
+            .orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        raw.split(";").mapNotNull { entry ->
+            val parts = entry.split("|")
+            if (parts.size != 3) return@mapNotNull null
+            val id = parts[0].trim().toIntOrNull() ?: return@mapNotNull null
+            val x = parts[1].toFloatOrNull() ?: return@mapNotNull null
+            val y = parts[2].toFloatOrNull() ?: return@mapNotNull null
+            id to Pair(x, y)
+        }.toMap()
+    } catch (_: Exception) {
+        emptyMap()
+    }
+}
+
+private fun saveSystemWidgetPositions(
+    context: Context,
+    isLandscape: Boolean,
+    positions: Map<Int, Pair<Float, Float>>
+) {
+    try {
+        val key = if (isLandscape) KEY_SYSTEM_WIDGET_POS_LANDSCAPE else KEY_SYSTEM_WIDGET_POS_PORTRAIT
+        val serialized = positions.entries.joinToString(";") { (id, xy) ->
+            "$id|${xy.first}|${xy.second}"
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(key, serialized)
+            .apply()
+    } catch (_: Exception) {
     }
 }
 
