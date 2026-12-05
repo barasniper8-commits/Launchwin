@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,10 +54,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -138,7 +139,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v13"
+private const val PREFS_NAME = "launchwin_win11_prefs_v14"
 private const val KEY_DESKTOP_INITIALIZED = "desktop_initialized"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS_PORTRAIT = "desktop_positions_portrait"
@@ -543,7 +544,6 @@ fun LaunchwinWin11App() {
             val isLandscape = maxWidth > maxHeight
             val areaWidthPx = with(density) { maxWidth.toPx() }
             val areaHeightPx = with(density) { maxHeight.toPx() }
-            val widgetWidthPx = with(density) { 232.dp.toPx() }
             val widgetHeightPx = with(density) { 126.dp.toPx() }
             val iconItemWidthPx = with(density) { 74.dp.toPx() }
             val iconItemHeightPx = with(density) { 82.dp.toPx() }
@@ -2688,18 +2688,21 @@ private fun NumberLockScreen(
             )
         }
 
-        // Split Card Login / Sign Up ala Gambar Referensi
+        // Split Card Login / Sign Up (Tinggi Sejajar & Penuh Tanpa Celah/Bolong)
         Row(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth(0.92f)
+                .height(IntrinsicSize.Min)
                 .clip(RoundedCornerShape(4.dp))
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(4.dp))
+                .background(Color(0xE61C2029))
+                .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(4.dp))
         ) {
             // Panel Kiri: Form Login / Sign Up
             Column(
                 modifier = Modifier
-                    .weight(1.25f)
+                    .weight(1.22f)
+                    .fillMaxHeight()
                     .background(Color(0xE61C2029))
                     .padding(horizontal = 16.dp, vertical = 18.dp)
             ) {
@@ -2841,21 +2844,22 @@ private fun NumberLockScreen(
                 }
             }
 
-            // Panel Kanan: Aksen Cyan/Biru ala Gambar Referensi
+            // Panel Kanan: Aksen Cyan/Biru Penuh Sepanjang Tinggi Kartu
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .weight(0.95f)
+                    .weight(0.98f)
+                    .fillMaxHeight()
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xCC22B8CF),
-                                Color(0xCC1C7ED6)
+                                Color(0xE622B8CF),
+                                Color(0xE61C7ED6)
                             )
                         )
                     )
-                    .padding(horizontal = 10.dp, vertical = 18.dp)
+                    .padding(horizontal = 12.dp, vertical = 18.dp)
             ) {
                 Text(
                     text = "Login |",
@@ -2872,7 +2876,7 @@ private fun NumberLockScreen(
                     } else {
                         "Don't have a lock number? Click below."
                     },
-                    color = Color(0xF0FFFFFF),
+                    color = Color(0xF5FFFFFF),
                     fontSize = 10.sp,
                     textAlign = TextAlign.Center
                 )
@@ -2882,7 +2886,7 @@ private fun NumberLockScreen(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .background(Color(0xE6262B35), RoundedCornerShape(2.dp))
+                        .background(Color(0xF2262B35), RoundedCornerShape(2.dp))
                         .clickable {
                             errorMessage = null
                             if (isSignUpMode && isLockAlreadyCreated) {
@@ -2904,6 +2908,15 @@ private fun NumberLockScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = if (isLockAlreadyCreated) "Lock Active" else "First Setup",
+                    color = Color(0xCCE0F2FE),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }
