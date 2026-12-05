@@ -139,7 +139,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v17"
+private const val PREFS_NAME = "launchwin_win11_prefs_v18"
 private const val KEY_DESKTOP_INITIALIZED = "desktop_initialized"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS_PORTRAIT = "desktop_positions_portrait"
@@ -1155,7 +1155,6 @@ fun LaunchwinWin11App() {
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Kartu Wallpaper (Start > Pengaturan > Wallpaper)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1275,7 +1274,6 @@ fun LaunchwinWin11App() {
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Bagian Tambah Widget Gaya Referensi Satu per Satu (Tahan Tekan di Desktop untuk Hapus)
                             Text(
                                 text = "Tambah Widget (Tahan tekan di desktop untuk hapus)",
                                 color = Color(0xFF111827),
@@ -1773,11 +1771,11 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Start Menu Tata Letak Mirip Gambar Referensi
+        // Start Menu Sejajar Posisi Tengah Taskbar
         if (isStartOpen) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
+                    .align(Alignment.BottomCenter)
                     .padding(bottom = 44.dp)
                     .fillMaxWidth(0.95f)
                     .fillMaxHeight(0.76f)
@@ -2086,10 +2084,9 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Taskbar Bawah
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        // Taskbar Bawah (Ikon di Tengah)
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -2097,306 +2094,239 @@ fun LaunchwinWin11App() {
                 .background(Color(0xF8F2ECE8))
                 .border(width = 0.5.dp, color = Color(0xFFD6CFC9))
                 .zIndex(40f)
-                .padding(horizontal = 6.dp)
+                .padding(horizontal = 8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState())
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
             ) {
+                // Tombol Start Windows 11
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(32.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(5.dp))
                         .background(if (isStartOpen) Color(0xFFDBEAFE) else Color.Transparent)
                         .clickable { isStartOpen = !isStartOpen }
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF1D4ED8), RoundedCornerShape(1.dp)))
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF2563EB), RoundedCornerShape(1.dp)))
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF0078D4), RoundedCornerShape(1.dp)))
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF0078D4), RoundedCornerShape(1.dp)))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF2563EB), RoundedCornerShape(1.dp)))
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF1D4ED8), RoundedCornerShape(1.dp)))
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF0078D4), RoundedCornerShape(1.dp)))
+                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF0078D4), RoundedCornerShape(1.dp)))
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
-
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = { typed ->
-                        searchQuery = typed
-                        if (typed.isNotEmpty() && !isStartOpen) {
-                            isStartOpen = true
-                        }
-                    },
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = Color(0xFF111827),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Normal
-                    ),
-                    cursorBrush = SolidColor(Color(0xFF2563EB)),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            isStartOpen = true
-                            focusManager.clearFocus()
-                        }
-                    ),
-                    decorationBox = { innerTextField ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .width(136.dp)
-                                .height(32.dp)
-                                .background(Color.White)
-                                .border(
-                                    width = if (isSearchFocused) 1.2.dp else 0.5.dp,
-                                    color = if (isSearchFocused) Color(0xFF2563EB) else Color(0xFFD1D5DB)
-                                )
-                                .padding(horizontal = 6.dp)
-                        ) {
-                            Text(
-                                text = "🔍",
-                                fontSize = 11.sp,
-                                color = Color(0xFF374151)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Box(
-                                contentAlignment = Alignment.CenterStart,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        text = "Type here to search",
-                                        color = Color(0xFF4B5563),
-                                        fontSize = 10.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                innerTextField()
-                            }
-                            if (searchQuery.isNotEmpty()) {
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "✕",
-                                    color = Color(0xFF6B7280),
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.clickable { searchQuery = "" }
-                                )
-                            }
-                        }
-                    },
+                // Tombol Search
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .focusRequester(searchFocusRequester)
-                        .onFocusChanged { state ->
-                            isSearchFocused = state.isFocused
-                            if (state.isFocused) {
-                                isStartOpen = true
-                            }
-                        }
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (isSearchFocused || searchQuery.isNotEmpty()) Color(0xFFE0F2FE) else Color.Transparent)
                         .clickable {
                             isStartOpen = true
                             searchFocusRequester.requestFocus()
                         }
-                )
-
-                if (openApps.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        openApps.forEach { opened ->
-                            val isActiveWindow = (opened.packageName == INTERNAL_PKG_FILES && isExplorerOpen) ||
-                                (opened.packageName == INTERNAL_PKG_SETTINGS && isSettingsOpen)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(
-                                        if (isActiveWindow) Color(0xFFDBEAFE) else Color(0xFFE6E0DA)
-                                    )
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (isActiveWindow) Color(0xFF2563EB) else Color(0xFFD1C9C2),
-                                        shape = RoundedCornerShape(6.dp)
-                                    )
-                                    .combinedClickable(
-                                        onClick = {
-                                            when (opened.packageName) {
-                                                INTERNAL_PKG_FILES -> openFilesWindow(null)
-                                                INTERNAL_PKG_SETTINGS -> openSettingsWindow(selectedSettingCategory)
-                                                else -> launchApp(context, opened.packageName)
-                                            }
-                                        },
-                                        onLongClick = {
-                                            removeAppFromOpened(opened.packageName)
-                                            statusMessage = "Ditutup dari daftar terbuka: ${opened.label}"
-                                        }
-                                    )
-                                    .padding(horizontal = 5.dp, vertical = 3.dp)
-                            ) {
-                                if (opened.icon != null) {
-                                    AppIconImage(drawable = opened.icon, sizeDp = 16)
-                                } else {
-                                    Text(
-                                        text = if (opened.packageName == INTERNAL_PKG_FILES) "📁" else "⚙️",
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = opened.label,
-                                    color = Color(0xFF111827),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.width(48.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { openSettingsWindow("System") }
-                    .padding(horizontal = 2.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "⌃",
-                    color = Color(0xFF1F2937),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Canvas(modifier = Modifier.size(14.dp)) {
-                    val arrowPath = Path().apply {
-                        moveTo(size.width * 0.22f, size.height * 0.52f)
-                        lineTo(size.width * 0.84f, size.height * 0.18f)
-                        lineTo(size.width * 0.54f, size.height * 0.84f)
-                        lineTo(size.width * 0.44f, size.height * 0.58f)
-                        close()
-                    }
-                    drawPath(
-                        path = arrowPath,
-                        color = Color(0xFF2563EB),
-                        style = Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round)
-                    )
-                }
-
-                Text(
-                    text = "ENG",
-                    color = Color(0xFF111827),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium
-                )
-
-                Canvas(modifier = Modifier.size(width = 20.dp, height = 15.dp)) {
-                    val strokeW = 1.3.dp.toPx()
-                    val monW = size.width * 0.64f
-                    val monH = size.height * 0.66f
-                    val monTop = size.height * 0.10f
-
-                    drawRoundRect(
-                        color = Color(0xFF1F2937),
-                        topLeft = Offset(0f, monTop),
-                        size = Size(monW, monH),
-                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
-                        style = Stroke(width = strokeW)
-                    )
-                    drawLine(
-                        color = Color(0xFF1F2937),
-                        start = Offset(monW * 0.25f, monTop + monH + 2.dp.toPx()),
-                        end = Offset(monW * 0.75f, monTop + monH + 2.dp.toPx()),
-                        strokeWidth = strokeW,
-                        cap = StrokeCap.Round
-                    )
-                    val plugLeft = monW - 1.dp.toPx()
-                    val plugTop = monTop + 1.dp.toPx()
-                    drawRect(
-                        color = Color(0xFF1F2937),
-                        topLeft = Offset(plugLeft, plugTop),
-                        size = Size(size.width - plugLeft, monH * 0.68f),
-                        style = Stroke(width = strokeW)
-                    )
-                }
-
-                Canvas(modifier = Modifier.size(width = 17.dp, height = 15.dp)) {
-                    val strokeW = 1.3.dp.toPx()
-                    val speakerPath = Path().apply {
-                        moveTo(2.dp.toPx(), size.height * 0.38f)
-                        lineTo(5.dp.toPx(), size.height * 0.38f)
-                        lineTo(9.5.dp.toPx(), size.height * 0.16f)
-                        lineTo(9.5.dp.toPx(), size.height * 0.84f)
-                        lineTo(5.dp.toPx(), size.height * 0.62f)
-                        lineTo(2.dp.toPx(), size.height * 0.62f)
-                        close()
-                    }
-                    drawPath(
-                        path = speakerPath,
-                        color = Color(0xFF1F2937),
-                        style = Stroke(width = strokeW, join = StrokeJoin.Round)
-                    )
-                    drawArc(
-                        color = Color(0xFF1F2937),
-                        startAngle = -50f,
-                        sweepAngle = 100f,
-                        useCenter = false,
-                        topLeft = Offset(8.5.dp.toPx(), size.height * 0.25f),
-                        size = Size(5.dp.toPx(), size.height * 0.50f),
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                    )
-                }
-
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = currentTime,
-                        color = Color(0xFF111827),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Normal,
-                        lineHeight = 11.sp
-                    )
-                    Text(
-                        text = currentDate,
-                        color = Color(0xFF111827),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Normal,
-                        lineHeight = 11.sp
-                    )
+                    Canvas(modifier = Modifier.size(15.dp)) {
+                        val r = size.minDimension * 0.34f
+                        val c = Offset(size.width * 0.44f, size.height * 0.44f)
+                        drawCircle(
+                            color = Color(0xFF1F2937),
+                            radius = r,
+                            center = c,
+                            style = Stroke(width = 1.6.dp.toPx())
+                        )
+                        drawLine(
+                            color = Color(0xFF1F2937),
+                            start = Offset(c.x + r * 0.72f, c.y + r * 0.72f),
+                            end = Offset(size.width * 0.84f, size.height * 0.84f),
+                            strokeWidth = 1.6.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
 
+                // Tombol Task View / Widget Toggle
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1D63B8))
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable {
+                            isWidgetVisible = !isWidgetVisible
+                            saveWidgetVisible(context, isWidgetVisible)
+                        }
+                ) {
+                    Canvas(modifier = Modifier.size(15.dp)) {
+                        val s = 1.4.dp.toPx()
+                        drawRoundRect(
+                            color = Color(0xFF1F2937),
+                            topLeft = Offset(1.dp.toPx(), 2.dp.toPx()),
+                            size = Size(size.width * 0.48f, size.height * 0.58f),
+                            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+                            style = Stroke(width = s)
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF2563EB),
+                            topLeft = Offset(size.width * 0.42f, size.height * 0.36f),
+                            size = Size(size.width * 0.48f, size.height * 0.50f),
+                            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+                            style = Stroke(width = s)
+                        )
+                    }
+                }
+
+                // Tombol File Explorer di Tengah
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (isExplorerOpen) Color(0xFFDBEAFE) else Color.Transparent)
+                        .clickable { openFilesWindow(null) }
                 ) {
                     Text(
-                        text = "1",
-                        color = Color.White,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 9.sp
+                        text = "📁",
+                        fontSize = 15.sp
+                    )
+                }
+
+                // Aplikasi yang Sedang Terbuka di Tengah
+                openApps.forEach { opened ->
+                    val isActiveWindow = (opened.packageName == INTERNAL_PKG_FILES && isExplorerOpen) ||
+                        (opened.packageName == INTERNAL_PKG_SETTINGS && isSettingsOpen)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if (isActiveWindow) Color(0xFFDBEAFE) else Color(0xFFE7E2DC))
+                            .border(
+                                width = if (isActiveWindow) 1.dp else 0.5.dp,
+                                color = if (isActiveWindow) Color(0xFF2563EB) else Color(0xFFD1C9C2),
+                                shape = RoundedCornerShape(5.dp)
+                            )
+                            .combinedClickable(
+                                onClick = {
+                                    when (opened.packageName) {
+                                        INTERNAL_PKG_FILES -> openFilesWindow(null)
+                                        INTERNAL_PKG_SETTINGS -> openSettingsWindow(selectedSettingCategory)
+                                        else -> launchApp(context, opened.packageName)
+                                    }
+                                },
+                                onLongClick = {
+                                    removeAppFromOpened(opened.packageName)
+                                    statusMessage = "Ditutup dari taskbar: ${opened.label}"
+                                }
+                            )
+                    ) {
+                        if (opened.icon != null) {
+                            AppIconImage(drawable = opened.icon, sizeDp = 20)
+                        } else {
+                            Text(
+                                text = if (opened.packageName == INTERNAL_PKG_FILES) "📁" else "⚙️",
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+
+                // Tombol Settings di Tengah
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (isSettingsOpen) Color(0xFFDBEAFE) else Color.Transparent)
+                        .clickable { openSettingsWindow("System") }
+                ) {
+                    Text(
+                        text = "⚙️",
+                        fontSize = 15.sp
+                    )
+                }
+
+                // Field Pencarian Tersembunyi / Fokus saat Ikon Search Ditekan
+                if (isSearchFocused || searchQuery.isNotEmpty()) {
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { typed ->
+                            searchQuery = typed
+                            if (typed.isNotEmpty() && !isStartOpen) {
+                                isStartOpen = true
+                            }
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = Color(0xFF111827),
+                            fontSize = 10.sp
+                        ),
+                        cursorBrush = SolidColor(Color(0xFF2563EB)),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                isStartOpen = true
+                                focusManager.clearFocus()
+                            }
+                        ),
+                        decorationBox = { innerTextField ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .width(104.dp)
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, Color(0xFF2563EB), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp)
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "Search...",
+                                            color = Color(0xFF6B7280),
+                                            fontSize = 10.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                                Text(
+                                    text = "✕",
+                                    color = Color(0xFF6B7280),
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.clickable {
+                                        searchQuery = ""
+                                        focusManager.clearFocus()
+                                    }
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .focusRequester(searchFocusRequester)
+                            .onFocusChanged { state ->
+                                isSearchFocused = state.isFocused
+                                if (state.isFocused) {
+                                    isStartOpen = true
+                                }
+                            }
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(1.dp)
+                            .alpha(0f)
+                            .focusRequester(searchFocusRequester)
+                            .onFocusChanged { state ->
+                                isSearchFocused = state.isFocused
+                            }
                     )
                 }
             }
