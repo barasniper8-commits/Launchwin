@@ -1,12 +1,10 @@
 package com.example.launchwin
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -16,12 +14,6 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
 import android.webkit.MimeTypeMap
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -133,7 +125,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import java.io.File
-import java.net.URLEncoder
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -141,7 +132,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v11"
+private const val PREFS_NAME = "launchwin_win11_prefs_v10"
 private const val KEY_DESKTOP_CLEARED = "desktop_cleared"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS = "desktop_positions"
@@ -153,10 +144,6 @@ private const val KEY_USER_NAME = "user_name"
 
 private const val INTERNAL_PKG_FILES = "internal://files"
 private const val INTERNAL_PKG_SETTINGS = "internal://settings"
-private const val INTERNAL_PKG_CHROME = "internal://chrome"
-private const val DESKTOP_CHROME_USER_AGENT =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-private const val DEFAULT_CHROME_HOME_URL = "https://www.google.com"
 
 private val SETTINGS_CATEGORIES = listOf(
     "Home",
@@ -285,15 +272,12 @@ fun LaunchwinWin11App() {
     val iconOffsets = remember {
         mutableStateMapOf<String, Pair<Float, Float>>().apply {
             clearDesktopAppsState(context)
-            put(INTERNAL_PKG_CHROME, Pair(260f, 18f))
-            savePositions(context, this)
         }
     }
 
     val desktopPackages = remember {
         mutableStateListOf<String>().apply {
-            add(INTERNAL_PKG_CHROME)
-            saveDesktopPackages(context, this)
+            clear()
         }
     }
 
@@ -312,14 +296,6 @@ fun LaunchwinWin11App() {
     var settingsOffset by remember { mutableStateOf(Pair(8f, 22f)) }
     var selectedSettingCategory by remember { mutableStateOf("System") }
     var settingSearchQuery by remember { mutableStateOf("") }
-
-    var isChromeOpen by remember { mutableStateOf(false) }
-    var chromeOffset by remember { mutableStateOf(Pair(6f, 18f)) }
-    var chromeUrlInput by remember { mutableStateOf(DEFAULT_CHROME_HOME_URL) }
-    var chromeActiveUrl by remember { mutableStateOf(DEFAULT_CHROME_HOME_URL) }
-    var chromePageTitle by remember { mutableStateOf("Chrome Desktop") }
-    var chromeProgress by remember { mutableIntStateOf(0) }
-    var chromeReloadTick by remember { mutableIntStateOf(0) }
 
     var draggedPackage by remember { mutableStateOf<String?>(null) }
     var isStartOpen by remember { mutableStateOf(false) }
@@ -346,28 +322,6 @@ fun LaunchwinWin11App() {
         openApps.removeAll { it.packageName == pkg }
         if (pkg == INTERNAL_PKG_FILES) isExplorerOpen = false
         if (pkg == INTERNAL_PKG_SETTINGS) isSettingsOpen = false
-        if (pkg == INTERNAL_PKG_CHROME) isChromeOpen = false
-    }
-
-    val openChromeDesktopWindow: (String?) -> Unit = { targetUrl ->
-        if (!targetUrl.isNullOrBlank()) {
-            val normalized = normalizeBrowserUrl(targetUrl)
-            chromeUrlInput = normalized
-            chromeActiveUrl = normalized
-            chromeReloadTick++
-        }
-        isStartOpen = false
-        isSettingsOpen = false
-        isExplorerOpen = false
-        isChromeOpen = true
-        focusManager.clearFocus()
-        markAppAsOpened(
-            InstalledAppItem(
-                label = "Chrome Desktop",
-                packageName = INTERNAL_PKG_CHROME,
-                icon = null
-            )
-        )
     }
 
     val openFilesWindow: (File?) -> Unit = { targetDir ->
@@ -376,7 +330,6 @@ fun LaunchwinWin11App() {
         }
         isStartOpen = false
         isSettingsOpen = false
-        isChromeOpen = false
         isExplorerOpen = true
         focusManager.clearFocus()
         markAppAsOpened(
@@ -392,7 +345,6 @@ fun LaunchwinWin11App() {
         selectedSettingCategory = category
         isStartOpen = false
         isExplorerOpen = false
-        isChromeOpen = false
         isSettingsOpen = true
         focusManager.clearFocus()
         markAppAsOpened(
@@ -476,17 +428,7 @@ fun LaunchwinWin11App() {
 
     val desktopApps = remember(allApps, desktopPackages.toList()) {
         val mapByPkg = allApps.associateBy { it.packageName }
-        desktopPackages.mapNotNull { pkg ->
-            if (pkg == INTERNAL_PKG_CHROME) {
-                InstalledAppItem(
-                    label = "Chrome Desktop",
-                    packageName = INTERNAL_PKG_CHROME,
-                    icon = null
-                )
-            } else {
-                mapByPkg[pkg]
-            }
-        }.take(MAX_DESKTOP_APPS)
+        desktopPackages.mapNotNull { mapByPkg[it] }.take(MAX_DESKTOP_APPS)
     }
 
     val startListRows = remember(allApps, searchQuery, compactStartList) {
@@ -558,7 +500,7 @@ fun LaunchwinWin11App() {
             }
         }
 
-        // Area Desktop (Chrome Desktop di layar + Widget Glass Blur Transparan)
+        // Area Desktop (bersih dari ikon aplikasi; bisa sematkan ulang lewat long-press di Start Menu)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -682,15 +624,15 @@ fun LaunchwinWin11App() {
             }
 
             desktopApps.forEachIndexed { index, app ->
-                val defaultX = if (app.packageName == INTERNAL_PKG_CHROME) 260f else (index % 4) * 205f
-                val defaultY = if (app.packageName == INTERNAL_PKG_CHROME) 18f else (index / 4) * 245f + 335f
+                val defaultX = (index % 4) * 205f
+                val defaultY = (index / 4) * 245f + 335f
                 val currentPos = iconOffsets[app.packageName] ?: Pair(defaultX, defaultY)
                 val isDraggingThis = draggedPackage == app.packageName
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(78.dp)
+                        .width(74.dp)
                         .zIndex(if (isDraggingThis) 15f else 1f)
                         .offset {
                             IntOffset(
@@ -725,11 +667,7 @@ fun LaunchwinWin11App() {
                         }
                         .combinedClickable(
                             onClick = {
-                                if (app.packageName == INTERNAL_PKG_CHROME) {
-                                    openChromeDesktopWindow(null)
-                                } else {
-                                    launchExternalApp(app)
-                                }
+                                launchExternalApp(app)
                             },
                             onLongClick = {
                                 desktopPackages.remove(app.packageName)
@@ -741,11 +679,7 @@ fun LaunchwinWin11App() {
                         )
                         .padding(vertical = 6.dp, horizontal = 2.dp)
                 ) {
-                    if (app.packageName == INTERNAL_PKG_CHROME) {
-                        ChromeDesktopBadge(sizeDp = 40)
-                    } else {
-                        AppIconImage(drawable = app.icon, sizeDp = 40)
-                    }
+                    AppIconImage(drawable = app.icon, sizeDp = 40)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = app.label,
@@ -757,38 +691,6 @@ fun LaunchwinWin11App() {
                     )
                 }
             }
-        }
-
-        // Jendela Chrome Desktop Internal (Bukan Aplikasi Chrome APK)
-        if (isChromeOpen) {
-            ChromeDesktopWindow(
-                title = chromePageTitle,
-                urlInput = chromeUrlInput,
-                activeUrl = chromeActiveUrl,
-                progress = chromeProgress,
-                reloadTick = chromeReloadTick,
-                offset = chromeOffset,
-                onOffsetChange = { chromeOffset = it },
-                onUrlInputChange = { chromeUrlInput = it },
-                onNavigate = { rawQuery ->
-                    val normalized = normalizeBrowserUrl(rawQuery)
-                    chromeUrlInput = normalized
-                    chromeActiveUrl = normalized
-                    chromeReloadTick++
-                },
-                onPageLoaded = { title, currentLoadedUrl ->
-                    if (!title.isNullOrBlank()) chromePageTitle = title
-                    if (!currentLoadedUrl.isNullOrBlank()) {
-                        chromeActiveUrl = currentLoadedUrl
-                        chromeUrlInput = currentLoadedUrl
-                    }
-                },
-                onProgressChange = { chromeProgress = it },
-                onClose = {
-                    isChromeOpen = false
-                    removeAppFromOpened(INTERNAL_PKG_CHROME)
-                }
-            )
         }
 
         // Jendela Settings Windows 11 Style
@@ -1121,13 +1023,10 @@ fun LaunchwinWin11App() {
                                             .clickable {
                                                 desktopPackages.clear()
                                                 iconOffsets.clear()
-                                                desktopPackages.add(INTERNAL_PKG_CHROME)
-                                                iconOffsets[INTERNAL_PKG_CHROME] = Pair(260f, 18f)
                                                 widgetOffset = Pair(14f, 10f)
-                                                saveDesktopPackages(context, desktopPackages)
-                                                savePositions(context, iconOffsets)
+                                                clearDesktopAppsState(context)
                                                 saveWidgetPosition(context, widgetOffset)
-                                                statusMessage = "Desktop direset dengan Chrome Desktop."
+                                                statusMessage = "Desktop dibersihkan & widget direset."
                                             }
                                             .padding(10.dp)
                                     ) {
@@ -1139,7 +1038,7 @@ fun LaunchwinWin11App() {
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                             Text(
-                                                text = "Sisakan Chrome Desktop saja",
+                                                text = "Hapus semua ikon di desktop",
                                                 color = Color(0xFF6B7280),
                                                 fontSize = 9.sp,
                                                 maxLines = 1,
@@ -1526,20 +1425,6 @@ fun LaunchwinWin11App() {
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .clickable { openChromeDesktopWindow(DEFAULT_CHROME_HOME_URL) }
-                        ) {
-                            Text(
-                                text = "🌐",
-                                color = Color(0xFFE5E7EB),
-                                fontSize = 14.sp
-                            )
-                        }
-
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(4.dp))
                                 .clickable { openSettingsWindow("Accounts") }
                         ) {
                             Text(
@@ -1568,6 +1453,25 @@ fun LaunchwinWin11App() {
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(RoundedCornerShape(4.dp))
+                                .clickable {
+                                    val pic = Environment.getExternalStoragePublicDirectory(
+                                        Environment.DIRECTORY_PICTURES
+                                    )
+                                    openFilesWindow(pic)
+                                }
+                        ) {
+                            Text(
+                                text = "🖼️",
+                                color = Color(0xFFE5E7EB),
+                                fontSize = 14.sp
+                            )
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(4.dp))
                                 .clickable { openSettingsWindow("System") }
                         ) {
                             Text(
@@ -1586,7 +1490,6 @@ fun LaunchwinWin11App() {
                                     isStartOpen = false
                                     isSettingsOpen = false
                                     isExplorerOpen = false
-                                    isChromeOpen = false
                                     focusManager.clearFocus()
                                     isUnlocked = false
                                 }
@@ -1920,8 +1823,7 @@ fun LaunchwinWin11App() {
                     ) {
                         openApps.forEach { opened ->
                             val isActiveWindow = (opened.packageName == INTERNAL_PKG_FILES && isExplorerOpen) ||
-                                (opened.packageName == INTERNAL_PKG_SETTINGS && isSettingsOpen) ||
-                                (opened.packageName == INTERNAL_PKG_CHROME && isChromeOpen)
+                                (opened.packageName == INTERNAL_PKG_SETTINGS && isSettingsOpen)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
@@ -1939,7 +1841,6 @@ fun LaunchwinWin11App() {
                                             when (opened.packageName) {
                                                 INTERNAL_PKG_FILES -> openFilesWindow(null)
                                                 INTERNAL_PKG_SETTINGS -> openSettingsWindow(selectedSettingCategory)
-                                                INTERNAL_PKG_CHROME -> openChromeDesktopWindow(null)
                                                 else -> launchApp(context, opened.packageName)
                                             }
                                         },
@@ -1950,11 +1851,13 @@ fun LaunchwinWin11App() {
                                     )
                                     .padding(horizontal = 5.dp, vertical = 3.dp)
                             ) {
-                                when (opened.packageName) {
-                                    INTERNAL_PKG_CHROME -> ChromeDesktopBadge(sizeDp = 16)
-                                    INTERNAL_PKG_FILES -> Text(text = "📁", fontSize = 12.sp)
-                                    INTERNAL_PKG_SETTINGS -> Text(text = "⚙️", fontSize = 12.sp)
-                                    else -> AppIconImage(drawable = opened.icon, sizeDp = 16)
+                                if (opened.icon != null) {
+                                    AppIconImage(drawable = opened.icon, sizeDp = 16)
+                                } else {
+                                    Text(
+                                        text = if (opened.packageName == INTERNAL_PKG_FILES) "📁" else "⚙️",
+                                        fontSize = 12.sp
+                                    )
                                 }
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
@@ -1964,7 +1867,7 @@ fun LaunchwinWin11App() {
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.width(56.dp)
+                                    modifier = Modifier.width(48.dp)
                                 )
                             }
                         }
@@ -2106,362 +2009,6 @@ fun LaunchwinWin11App() {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ChromeDesktopBadge(
-    sizeDp: Int,
-    modifier: Modifier = Modifier
-) {
-    Canvas(
-        modifier = modifier
-            .size(sizeDp.dp)
-            .clip(CircleShape)
-            .background(Color.White)
-    ) {
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val radius = size.minDimension / 2f
-        drawCircle(color = Color(0xFFEA4335), radius = radius, center = center)
-        drawArc(
-            color = Color(0xFFFBBC05),
-            startAngle = 30f,
-            sweepAngle = 120f,
-            useCenter = true,
-            topLeft = Offset.Zero,
-            size = size
-        )
-        drawArc(
-            color = Color(0xFF34A853),
-            startAngle = 150f,
-            sweepAngle = 120f,
-            useCenter = true,
-            topLeft = Offset.Zero,
-            size = size
-        )
-        drawCircle(color = Color.White, radius = radius * 0.44f, center = center)
-        drawCircle(color = Color(0xFF4285F4), radius = radius * 0.34f, center = center)
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun ChromeDesktopWindow(
-    title: String,
-    urlInput: String,
-    activeUrl: String,
-    progress: Int,
-    reloadTick: Int,
-    offset: Pair<Float, Float>,
-    onOffsetChange: (Pair<Float, Float>) -> Unit,
-    onUrlInputChange: (String) -> Unit,
-    onNavigate: (String) -> Unit,
-    onPageLoaded: (String?, String?) -> Unit,
-    onProgressChange: (Int) -> Unit,
-    onClose: () -> Unit
-) {
-    val context = LocalContext.current
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-
-    Surface(
-        color = Color(0xFF202124),
-        shape = RoundedCornerShape(12.dp),
-        shadowElevation = 24.dp,
-        modifier = Modifier
-            .zIndex(36f)
-            .offset {
-                IntOffset(
-                    x = offset.first.roundToInt(),
-                    y = offset.second.roundToInt()
-                )
-            }
-            .fillMaxWidth(0.97f)
-            .fillMaxHeight(0.86f)
-            .border(1.dp, Color(0xFF3C4043), RoundedCornerShape(12.dp))
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Title bar bergaya Chrome Desktop
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF292A2D))
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            onOffsetChange(
-                                Pair(offset.first + dragAmount.x, offset.second + dragAmount.y)
-                            )
-                        }
-                    }
-                    .padding(horizontal = 10.dp, vertical = 7.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    ChromeDesktopBadge(sizeDp = 16)
-                    Spacer(modifier = Modifier.width(7.dp))
-                    Text(
-                        text = "$title • Desktop",
-                        color = Color(0xFFE8EAED),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color(0xFF3C4043))
-                            .clickable { onOffsetChange(Pair(6f, 18f)) }
-                    ) {
-                        Text(text = "□", color = Color(0xFFE8EAED), fontSize = 10.sp)
-                    }
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color(0xFF5F2120))
-                            .clickable(onClick = onClose)
-                    ) {
-                        Text(text = "✕", color = Color(0xFFF28B82), fontSize = 11.sp)
-                    }
-                }
-            }
-
-            // Navigation & Address Bar
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF323639))
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF3C4043))
-                        .clickable {
-                            webViewRef?.let { if (it.canGoBack()) it.goBack() }
-                        }
-                ) {
-                    Text(text = "←", color = Color(0xFFE8EAED), fontSize = 12.sp)
-                }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF3C4043))
-                        .clickable {
-                            webViewRef?.let { if (it.canGoForward()) it.goForward() }
-                        }
-                ) {
-                    Text(text = "→", color = Color(0xFFE8EAED), fontSize = 12.sp)
-                }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF3C4043))
-                        .clickable { webViewRef?.reload() }
-                ) {
-                    Text(text = "↻", color = Color(0xFFE8EAED), fontSize = 12.sp)
-                }
-
-                BasicTextField(
-                    value = urlInput,
-                    onValueChange = onUrlInputChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = Color(0xFFE8EAED),
-                        fontSize = 11.sp
-                    ),
-                    cursorBrush = SolidColor(Color(0xFF8AB4F8)),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(
-                        onGo = { onNavigate(urlInput) }
-                    ),
-                    decorationBox = { innerTextField ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(30.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(Color(0xFF202124))
-                                .border(1.dp, Color(0xFF5F6368), RoundedCornerShape(15.dp))
-                                .padding(horizontal = 10.dp)
-                        ) {
-                            Text(text = "🖥️", fontSize = 10.sp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                contentAlignment = Alignment.CenterStart,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                if (urlInput.isEmpty()) {
-                                    Text(
-                                        text = "Search or type desktop URL",
-                                        color = Color(0xFF9AA0A6),
-                                        fontSize = 11.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF8AB4F8))
-                        .clickable { onNavigate(urlInput) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "Go",
-                        color = Color(0xFF202124),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            if (progress in 1..99) {
-                LinearProgressIndicator(
-                    progress = { progress / 100f },
-                    color = Color(0xFF8AB4F8),
-                    trackColor = Color(0xFF3C4043),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                )
-            }
-
-            AndroidView(
-                factory = {
-                    WebView(context).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.loadWithOverviewMode = true
-                        settings.useWideViewPort = true
-                        settings.builtInZoomControls = true
-                        settings.displayZoomControls = false
-                        settings.setSupportZoom(true)
-                        settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        settings.javaScriptCanOpenWindowsAutomatically = true
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        }
-                        settings.userAgentString = DESKTOP_CHROME_USER_AGENT
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): Boolean = false
-
-                            override fun onPageStarted(
-                                view: WebView?,
-                                url: String?,
-                                favicon: Bitmap?
-                            ) {
-                                onPageLoaded(view?.title, url)
-                            }
-
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                onPageLoaded(view?.title, url)
-                            }
-
-                            override fun onReceivedError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                error: WebResourceError?
-                            ) {
-                                if (request?.isForMainFrame == true) {
-                                    val desc = error?.description?.toString().orEmpty()
-                                    val failingUrl = request.url?.toString().orEmpty()
-                                    onPageLoaded("Koneksi gagal", failingUrl)
-                                    view?.loadDataWithBaseURL(
-                                        null,
-                                        """
-                                        <html><body style="font-family:sans-serif;background:#202124;color:#e8eaed;padding:24px;">
-                                        <h3>Halaman tidak dapat dimuat</h3>
-                                        <p style="color:#9aa0a6;font-size:13px;">URL: $failingUrl</p>
-                                        <p style="color:#f28b82;font-size:13px;">Detail: $desc</p>
-                                        <p style="color:#9aa0a6;font-size:12px;">Pastikan HP terhubung internet &amp; izin INTERNET aktif di AndroidManifest.xml.</p>
-                                        </body></html>
-                                        """.trimIndent(),
-                                        "text/html",
-                                        "UTF-8",
-                                        null
-                                    )
-                                }
-                            }
-                        }
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                onProgressChange(newProgress)
-                            }
-
-                            override fun onReceivedTitle(view: WebView?, title: String?) {
-                                onPageLoaded(title, view?.url)
-                            }
-                        }
-                        loadUrl(activeUrl)
-                        webViewRef = this
-                    }
-                },
-                update = { view ->
-                    webViewRef = view
-                    val currentTag = view.tag as? String
-                    val targetKey = "$activeUrl#$reloadTick"
-                    if (currentTag != targetKey) {
-                        view.tag = targetKey
-                        view.settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        view.settings.userAgentString = DESKTOP_CHROME_USER_AGENT
-                        view.loadUrl(activeUrl)
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            )
-        }
-    }
-}
-
-private fun normalizeBrowserUrl(raw: String): String {
-    val trimmed = raw.trim()
-    if (trimmed.isEmpty()) return DEFAULT_CHROME_HOME_URL
-    if (trimmed.startsWith("http://", ignoreCase = true) ||
-        trimmed.startsWith("https://", ignoreCase = true)
-    ) {
-        return trimmed
-    }
-    val hasDotWithoutSpace = trimmed.contains(".") && !trimmed.contains(" ")
-    return if (hasDotWithoutSpace) {
-        "https://$trimmed"
-    } else {
-        val encoded = URLEncoder.encode(trimmed, "UTF-8")
-        "https://www.google.com/search?q=$encoded"
     }
 }
 
@@ -2762,6 +2309,7 @@ private fun NumberLockScreen(
             )
         }
 
+        // Header pojok kiri atas (Brand + Panah Kembali)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -2812,6 +2360,7 @@ private fun NumberLockScreen(
             )
         }
 
+        // Split Card Login / Sign Up ala Gambar Referensi
         Row(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -2819,6 +2368,7 @@ private fun NumberLockScreen(
                 .clip(RoundedCornerShape(4.dp))
                 .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(4.dp))
         ) {
+            // Panel Kiri: Form Login / Sign Up
             Column(
                 modifier = Modifier
                     .weight(1.25f)
@@ -2963,6 +2513,7 @@ private fun NumberLockScreen(
                 }
             }
 
+            // Panel Kanan: Aksen Cyan/Biru ala Gambar Referensi
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
