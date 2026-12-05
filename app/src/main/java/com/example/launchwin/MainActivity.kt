@@ -139,7 +139,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v15"
+private const val PREFS_NAME = "launchwin_win11_prefs_v16"
 private const val KEY_DESKTOP_INITIALIZED = "desktop_initialized"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS_PORTRAIT = "desktop_positions_portrait"
@@ -667,9 +667,11 @@ fun LaunchwinWin11App() {
             }
 
             fun defaultCustomWidgetPos(index: Int): Pair<Float, Float> {
-                val x = with(density) { 14.dp.toPx() } + ((index % 2) * 18.dp.toPx())
-                val y = with(density) { 18.dp.toPx() } + (index * 116.dp.toPx())
-                return Pair(x, y)
+                return with(density) {
+                    val x = 14.dp.toPx() + ((index % 2) * 18.dp.toPx())
+                    val y = 18.dp.toPx() + (index * 116.dp.toPx())
+                    Pair(x, y)
+                }
             }
 
             if (statusMessage != null) {
