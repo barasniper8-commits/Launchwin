@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -93,6 +94,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -100,6 +102,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -127,6 +130,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import java.io.File
+import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -134,7 +138,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_DESKTOP_APPS = 8
-private const val PREFS_NAME = "launchwin_win11_prefs_v12"
+private const val PREFS_NAME = "launchwin_win11_prefs_v13"
 private const val KEY_DESKTOP_INITIALIZED = "desktop_initialized"
 private const val KEY_DESKTOP_PKGS = "desktop_packages"
 private const val KEY_DESKTOP_POSITIONS_PORTRAIT = "desktop_positions_portrait"
@@ -145,6 +149,8 @@ private const val KEY_WIDGET_POS_LANDSCAPE = "widget_pos_landscape"
 private const val KEY_LOCK_CREATED = "lock_number_created"
 private const val KEY_LOCK_NUMBER_HASH = "lock_number_hash"
 private const val KEY_USER_NAME = "user_name"
+private const val KEY_CUSTOM_WALLPAPER_PATH = "custom_wallpaper_path"
+private const val CUSTOM_WALLPAPER_FILE = "custom_wallpaper.img"
 
 private const val INTERNAL_PKG_FILES = "internal://files"
 private const val INTERNAL_PKG_SETTINGS = "internal://settings"
@@ -191,6 +197,12 @@ data class StorageInfo(
     }
 }
 
+sealed class WallpaperSource {
+    data class CustomFile(val file: File, val version: Int) : WallpaperSource()
+    data class ResourceDrawable(val drawable: Drawable) : WallpaperSource()
+    data object None : WallpaperSource()
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -232,19 +244,43 @@ fun LaunchwinWin11App() {
     val focusManager = LocalFocusManager.current
     val searchFocusRequester = remember { FocusRequester() }
     val allApps = remember { loadInstalledApps(context.packageManager, context.packageName) }
-    val wallpaperDrawable = remember(context) {
+
+    var customWallpaperPath by remember { mutableStateOf(loadCustomWallpaperPath(context)) }
+    var wallpaperVersion by remember { mutableIntStateOf(0) }
+    val fallbackDrawable = remember(context) {
         loadWallpaperDrawable(context, "desktop_bg")
+    }
+
+    val activeWallpaper: WallpaperSource = remember(customWallpaperPath, wallpaperVersion, fallbackDrawable) {
+        resolveWallpaperSource(customWallpaperPath, wallpaperVersion, fallbackDrawable)
     }
 
     var showIntroLoading by remember { mutableStateOf(true) }
     var isLockCreated by remember { mutableStateOf(isLockNumberCreated(context)) }
     var isUnlocked by remember { mutableStateOf(false) }
     var savedUserName by remember { mutableStateOf(loadSavedUserName(context)) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val savedFile = importWallpaperFromUri(context, uri)
+            if (savedFile != null) {
+                customWallpaperPath = savedFile.absolutePath
+                wallpaperVersion++
+                saveCustomWallpaperPath(context, savedFile.absolutePath)
+                statusMessage = "Wallpaper desktop diperbarui dari internal HP."
+            } else {
+                statusMessage = "Gagal memuat gambar wallpaper."
+            }
+        }
+    }
 
     if (showIntroLoading) {
         FirstEntryLoadingScreen(
             hasExistingLock = isLockCreated,
-            wallpaperDrawable = wallpaperDrawable,
+            wallpaperSource = activeWallpaper,
             onLoadingFinished = {
                 showIntroLoading = false
             }
@@ -257,7 +293,7 @@ fun LaunchwinWin11App() {
             isLockAlreadyCreated = isLockCreated,
             initialName = savedUserName,
             savedUserName = savedUserName,
-            wallpaperDrawable = wallpaperDrawable,
+            wallpaperSource = activeWallpaper,
             onCreateLockSuccess = { name, lockNumber ->
                 saveFirstLockNumber(context, name, lockNumber)
                 savedUserName = name
@@ -314,7 +350,6 @@ fun LaunchwinWin11App() {
     var compactStartList by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearchFocused by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
 
     var currentTime by remember { mutableStateOf(formatNow("HH:mm")) }
     var currentDate by remember { mutableStateOf(formatNow("dd/MM/yyyy")) }
@@ -485,32 +520,15 @@ fun LaunchwinWin11App() {
                 )
             )
     ) {
-        if (wallpaperDrawable != null) {
-            AnimatedWallpaperView(
-                drawable = wallpaperDrawable,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x1E050811))
-            )
-        } else {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                drawCircle(
-                    color = Color(0x3338BDF8),
-                    radius = w * 0.52f,
-                    center = Offset(w * 0.65f, h * 0.44f)
-                )
-                drawCircle(
-                    color = Color(0x441D4ED8),
-                    radius = w * 0.42f,
-                    center = Offset(w * 0.56f, h * 0.50f)
-                )
-            }
-        }
+        WallpaperCanvas(
+            source = activeWallpaper,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x1E050811))
+        )
 
         // Area Desktop Responsif (Portrait seperti Gambar 1, Landscape seperti Gambar 2)
         BoxWithConstraints(
@@ -1005,6 +1023,84 @@ fun LaunchwinWin11App() {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Kartu Wallpaper (Start > Pengaturan > Wallpaper)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White)
+                                    .border(
+                                        width = if (selectedSettingCategory == "Personalization") 1.2.dp else 1.dp,
+                                        color = if (selectedSettingCategory == "Personalization") Color(0xFF2563EB) else Color(0xFFE5E7EB),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "🖼️ Wallpaper",
+                                            color = Color(0xFF111827),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = if (customWallpaperPath != null) "Gambar internal HP aktif" else "Bawaan desktop_bg",
+                                            color = Color(0xFF6B7280),
+                                            fontSize = 9.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (customWallpaperPath != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color(0xFFF3F4F6))
+                                                    .border(1.dp, Color(0xFFD1D5DB), RoundedCornerShape(6.dp))
+                                                    .clickable {
+                                                        resetCustomWallpaper(context, customWallpaperPath)
+                                                        customWallpaperPath = null
+                                                        wallpaperVersion++
+                                                        statusMessage = "Wallpaper dikembalikan ke bawaan."
+                                                    }
+                                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Reset",
+                                                    color = Color(0xFF374151),
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFF2563EB))
+                                                .clickable {
+                                                    wallpaperPickerLauncher.launch("image/*")
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = "Pilih Gambar",
+                                                color = Color.White,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
 
                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -2104,6 +2200,147 @@ fun LaunchwinWin11App() {
 }
 
 @Composable
+private fun WallpaperCanvas(
+    source: WallpaperSource,
+    modifier: Modifier = Modifier
+) {
+    when (source) {
+        is WallpaperSource.ResourceDrawable -> {
+            AnimatedWallpaperView(
+                drawable = source.drawable,
+                modifier = modifier
+            )
+        }
+
+        is WallpaperSource.CustomFile -> {
+            val animatedDrawable = remember(source.file.absolutePath, source.version) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    try {
+                        val decoded = android.graphics.ImageDecoder.decodeDrawable(
+                            android.graphics.ImageDecoder.createSource(source.file)
+                        )
+                        if (decoded is AnimatedImageDrawable) decoded else null
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+
+            if (animatedDrawable != null) {
+                AnimatedWallpaperView(
+                    drawable = animatedDrawable,
+                    modifier = modifier
+                )
+            } else {
+                val bitmap: ImageBitmap? = remember(source.file.absolutePath, source.version) {
+                    try {
+                        BitmapFactory.decodeFile(source.file.absolutePath)?.asImageBitmap()
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = modifier
+                    )
+                }
+            }
+        }
+
+        WallpaperSource.None -> Unit
+    }
+}
+
+private fun resolveWallpaperSource(
+    customPath: String?,
+    version: Int,
+    fallbackDrawable: Drawable?
+): WallpaperSource {
+    if (!customPath.isNullOrBlank()) {
+        val file = File(customPath)
+        if (file.exists() && file.length() > 0L) {
+            return WallpaperSource.CustomFile(file = file, version = version)
+        }
+    }
+    return if (fallbackDrawable != null) {
+        WallpaperSource.ResourceDrawable(fallbackDrawable)
+    } else {
+        WallpaperSource.None
+    }
+}
+
+private fun importWallpaperFromUri(context: Context, uri: Uri): File? {
+    return try {
+        val destFile = File(context.filesDir, CUSTOM_WALLPAPER_FILE)
+        val tempFile = File(context.filesDir, "temp_$CUSTOM_WALLPAPER_FILE")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(tempFile).use { output ->
+                input.copyTo(output)
+            }
+        } ?: return null
+
+        if (!tempFile.exists() || tempFile.length() <= 0L) {
+            tempFile.delete()
+            return null
+        }
+
+        if (destFile.exists()) {
+            destFile.delete()
+        }
+        if (tempFile.renameTo(destFile)) {
+            destFile
+        } else {
+            tempFile.copyTo(destFile, overwrite = true)
+            tempFile.delete()
+            destFile
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun loadCustomWallpaperPath(context: Context): String? {
+    return try {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_CUSTOM_WALLPAPER_PATH, null)
+        if (!raw.isNullOrBlank() && File(raw).exists()) raw else null
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun saveCustomWallpaperPath(context: Context, path: String) {
+    try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CUSTOM_WALLPAPER_PATH, path)
+            .apply()
+    } catch (_: Exception) {
+    }
+}
+
+private fun resetCustomWallpaper(context: Context, currentPath: String?) {
+    try {
+        if (!currentPath.isNullOrBlank()) {
+            val file = File(currentPath)
+            if (file.exists()) file.delete()
+        }
+        val defaultFile = File(context.filesDir, CUSTOM_WALLPAPER_FILE)
+        if (defaultFile.exists()) defaultFile.delete()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_CUSTOM_WALLPAPER_PATH)
+            .apply()
+    } catch (_: Exception) {
+    }
+}
+
+@Composable
 private fun StartSquareTile(
     app: InstalledAppItem,
     tileColor: Color,
@@ -2179,7 +2416,7 @@ private fun buildStartListRows(
 @Composable
 private fun FirstEntryLoadingScreen(
     hasExistingLock: Boolean,
-    wallpaperDrawable: Drawable?,
+    wallpaperSource: WallpaperSource,
     onLoadingFinished: () -> Unit
 ) {
     var rawProgress by remember { mutableStateOf(0f) }
@@ -2232,9 +2469,9 @@ private fun FirstEntryLoadingScreen(
             .fillMaxSize()
             .background(Color(0xFF060B17))
     ) {
-        if (wallpaperDrawable != null) {
-            AnimatedWallpaperView(
-                drawable = wallpaperDrawable,
+        if (wallpaperSource !is WallpaperSource.None) {
+            WallpaperCanvas(
+                source = wallpaperSource,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
@@ -2358,7 +2595,7 @@ private fun NumberLockScreen(
     isLockAlreadyCreated: Boolean,
     initialName: String,
     savedUserName: String,
-    wallpaperDrawable: Drawable?,
+    wallpaperSource: WallpaperSource,
     onCreateLockSuccess: (String, String) -> Unit,
     onVerifyLockNumber: (String) -> Boolean,
     onUnlockSuccess: () -> Unit
@@ -2374,9 +2611,9 @@ private fun NumberLockScreen(
             .fillMaxSize()
             .background(Color(0xFF0A1020))
     ) {
-        if (wallpaperDrawable != null) {
-            AnimatedWallpaperView(
-                drawable = wallpaperDrawable,
+        if (wallpaperSource !is WallpaperSource.None) {
+            WallpaperCanvas(
+                source = wallpaperSource,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
